@@ -1,0 +1,9 @@
+{
+  "name": "spot-guard",
+  "private": true,
+  "scripts": {
+    "dev:api": "npm --prefix apps/api run dev",
+    "test:api": "npm --prefix apps/api test",
+    "build:g2": "npm --prefix apps/g2 run build"
+  }
+}

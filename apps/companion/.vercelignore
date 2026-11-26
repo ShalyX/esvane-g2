@@ -1,0 +1,11 @@
+# Keep the hosted deployment source-only; Vercel runs build.mjs to generate dist.
+dist/
+test/
+node_modules/
+.vercel/
+.env*
+*.local
+.vercel-dry-check.json
+*.log
+*.bak
+*.pre-*

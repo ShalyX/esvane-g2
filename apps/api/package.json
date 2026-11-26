@@ -1,0 +1,17 @@
+{
+  "name": "spot-guard-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env.local src/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "jose": "^6.2.18",
+    "qrcode": "1.5.4",
+    "teleproto": "1.234.0"
+  }
+}

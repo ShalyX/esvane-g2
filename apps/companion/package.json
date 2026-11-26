@@ -1,0 +1,17 @@
+{
+  "name": "heads-up-private-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@auth0/auth0-spa-js": "^2.30.0",
+    "esbuild": "^0.28.2"
+  }
+}

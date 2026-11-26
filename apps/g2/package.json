@@ -1,0 +1,19 @@
+{
+  "name": "spot-guard-g2",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "sim": "evenhub-simulator --automation-port 9898 http://127.0.0.1:5173",
+    "build": "node scripts/validate-build-config.mjs && vite build",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "vite": "8.3.8"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-simulator": "^0.9.5"
+  }
+}
