@@ -56,13 +56,13 @@ export function createTelegramUi({ managementRequest, status, onUseSignal }) {
       botLinkInstructions.hidden = true;
     }
 
-    mtprotoStatus.textContent = mtproto.connected
+    mtprotoStatus.textContent = mtproto.policyBlocked ? 'POLICY GATE BLOCKED' : mtproto.connected
       ? 'CONNECTED · ' + (mtproto.connector?.telegramUsername ? '@' + mtproto.connector.telegramUsername : 'PERSONAL ACCOUNT')
       : mtproto.configured ? 'AVAILABLE · NOT CONNECTED' : 'SERVER SETUP REQUIRED';
-    mtprotoConnectButton.disabled = !mtproto.configured || mtproto.connected || polling || Boolean(authChallengeId);
-    mtprotoConnectButton.textContent = mtproto.connected ? 'Telegram account connected' :
+    mtprotoConnectButton.disabled = mtproto.policyBlocked || !mtproto.configured || mtproto.connected || polling || Boolean(authChallengeId);
+    mtprotoConnectButton.textContent = mtproto.policyBlocked ? 'MTProto blocked pending sponsored-message support' : mtproto.connected ? 'Telegram account connected' :
       mtproto.configured ? 'Connect with Telegram QR' : 'MTProto server setup required';
-    mtprotoRefreshDialogsButton.disabled = !mtproto.connected;
+    mtprotoRefreshDialogsButton.disabled = mtproto.policyBlocked || !mtproto.connected;
     mtprotoDisconnectButton.disabled = !mtproto.connected;
   }
 
@@ -305,9 +305,11 @@ export function createTelegramUi({ managementRequest, status, onUseSignal }) {
     if (!currentDialogs.length) {
       const empty = document.createElement('p');
       empty.className = 'empty-alerts';
-      empty.textContent = currentSummary?.mtproto?.connected
-        ? 'No groups or channels found in the first 100 conversations.'
-        : 'Connect your personal account to choose conversations.';
+      empty.textContent = currentSummary?.mtproto?.policyBlocked
+        ? 'MTProto channel access is disabled until official Telegram sponsored-message support is implemented.'
+        : currentSummary?.mtproto?.connected
+          ? 'No groups or channels found in the first 100 conversations.'
+          : 'Connect your personal account to choose conversations.';
       mtprotoDialogsList.append(empty);
       return;
     }
@@ -437,6 +439,10 @@ export function createTelegramUi({ managementRequest, status, onUseSignal }) {
   }
 
   async function startMtprotoLogin() {
+    if (currentSummary?.mtproto?.policyBlocked) {
+      status('MTProto login is blocked until official Telegram sponsored-message support is implemented.', 'error');
+      return;
+    }
     if (!mtprotoRiskAck.checked) {
       status('Acknowledge the personal-account integration risk before starting Telegram login.', 'error');
       return;

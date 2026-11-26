@@ -14,7 +14,7 @@ The API and phone companion are deployed. The G2 application is now registered i
 - Beta channel: none. Public channel: none. No promotion or public publishing occurred.
 - Store icon: Even Hub default placeholder was used. Replace it before any public submission; no custom logo has been approved.
 - Physical G2: no glasses are available. Optical rendering, firmware, native touch hit-testing and locked-phone lifecycle remain unverified. This is a disclosed hardware limitation, not a software-validation failure.
-- Telegram Bot API and personal-account MTProto adapters are implemented locally, but no Telegram credentials have been configured, no account has been connected and no real message has been ingested.
+- Telegram Bot API and personal-account MTProto adapters are implemented locally, but no Telegram credentials have been configured, no account has been connected and no real message has been ingested. MTProto login and dialog/source selection are hard-gated off in code until official sponsored-message support is implemented.
 - Deterministic signal extraction, source provenance, 24-hour retention, companion inbox and G2 Signals/Signal Detail screens are implemented locally; this code is not deployed to the VPS or promoted in Even Hub.
 - No actual Binance order was sent during this release.
 
@@ -79,7 +79,7 @@ Market quotes target a 5-second refresh; chart/depth 10 seconds; balances/fills 
 ## Telegram integration status
 
 - Bot API: authenticated webhook secret, one-time private identity link, membership-based source discovery, group visibility warnings, explicit per-source enable/pause/revoke and edit-aware selected-source ingestion.
-- MTProto: QR login, two-step verification, encrypted server-side session storage, metadata-only conversation discovery, explicit source selection, allowlist checks before message-body access, disconnect and revocation.
+- MTProto: QR login, two-step verification, encrypted server-side session storage, metadata-only conversation discovery, explicit source selection, allowlist checks before message-body access, disconnect and revocation are implemented locally. New login, dialog discovery and source-selection routes are hard-gated off until official sponsored-message support and policy review pass.
 - Parser: deterministic rules only. Explicit pairs, BUY/SELL, entry, stop, targets, timeframe and leverage are retained as typed fields; conflicting directions, multiple pairs, entry ranges and unsupported instructions remain NEEDS_REVIEW.
 - Signal handling: update deduplication, edit reconciliation, source attribution, source links where available, provider-flagged sponsored/paid-post indicators are labelled and excluded from signal parsing, 24-hour expiry with startup/five-minute cleanup and immediate content clearing on dismissal or source revocation.
 - Companion: connector setup, QR/2FA flow, source management, signal review and Telegram-to-order-draft handoff. Drafts preserve source_signal_id and TELEGRAM origin; no signal can execute an order.

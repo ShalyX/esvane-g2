@@ -9,6 +9,7 @@ export class TelegramService {
     this.ingestion = new TelegramIngestionService({ telegramStore, clock });
     this.bot = new TelegramBotApiAdapter({ config, telegramStore, ingestion: this.ingestion, fetchImpl, clock });
     this.cleanupTimer = null;
+    this.mtprotoPolicyBlocked = true;
     this.mtproto = new TelegramMtprotoManager({
       config, telegramStore, ingestion: this.ingestion, clock,
       clientFactory: mtprotoClientFactory,
@@ -26,7 +27,9 @@ export class TelegramService {
       this.cleanupTimer.unref?.();
     }
     const bot = await this.bot.start();
-    const mtproto = await this.mtproto.start();
+    const mtproto = this.mtprotoPolicyBlocked
+      ? { status: 'POLICY_BLOCKED', restored: 0 }
+      : await this.mtproto.start();
     return { bot, mtproto };
   }
 
@@ -51,8 +54,11 @@ export class TelegramService {
       },
       mtproto: {
         configured: this.mtproto.configured,
-        connected: summary.mtproto?.status === 'ACTIVE',
-        connector: summary.mtproto,
+        connected: !this.mtprotoPolicyBlocked && summary.mtproto?.status === 'ACTIVE',
+        policyBlocked: this.mtprotoPolicyBlocked,
+        connector: this.mtprotoPolicyBlocked
+          ? { ...(summary.mtproto || {}), status: 'POLICY_BLOCKED' }
+          : summary.mtproto,
       },
       sources: summary.sources,
       signals: summary.signals,
@@ -81,6 +87,7 @@ export class TelegramService {
   }
 
   async startMtprotoQr(ownerUserId) {
+    if (this.mtprotoPolicyBlocked) throw new Error('TELEGRAM_MTPROTO_POLICY_GATE_CLOSED');
     return this.mtproto.startQrAuth(ownerUserId);
   }
 
@@ -97,6 +104,7 @@ export class TelegramService {
   }
 
   async listMtprotoDialogs(ownerUserId) {
+    if (this.mtprotoPolicyBlocked) throw new Error('TELEGRAM_MTPROTO_POLICY_GATE_CLOSED');
     return this.mtproto.listDialogs(ownerUserId);
   }
 
