@@ -1,4 +1,4 @@
-# Esvane Ã¢â‚¬â€ Submission Sheet
+# Esvane - Submission Sheet
 
 ## One-line pitch
 
@@ -7,7 +7,9 @@ Esvane turns Even Realities G2 into a focused Binance Spot Testnet session compa
 ## Track
 
 **Primary:** Exchanges & Stocks
+
 **Primary integration:** Binance Spot Testnet
+
 **Special prize:** Best Telegram Integration
 
 ## Problem
@@ -32,14 +34,16 @@ An active trader who wants the important state of a Binance Spot session availab
 
 - Product: https://esvane.vercel.app/
 - No-login demo: https://esvane.vercel.app/demo
-- Repository: **TO BE INSERTED AFTER PUBLICATION**
-- Demo video: **TO BE INSERTED AFTER PUBLICATION**
+- Repository: https://github.com/ShalyX/esvane-g2
+- Demo video: https://github.com/ShalyX/esvane-g2/releases/download/v0.2.0-hackathon/esvane-judge-film-v1.mp4
+- Release page: https://github.com/ShalyX/esvane-g2/releases/tag/v0.2.0-hackathon
+- Optional .ehpk: https://github.com/ShalyX/esvane-g2/releases/download/v0.2.0-hackathon/esvane.ehpk
 
 ## Judge path
 
 Open the no-login demo and move through:
 
-**Overview Ã¢â€ â€™ Trading Ã¢â€ â€™ Telegram Ã¢â€ â€™ G2 Device Ã¢â€ â€™ Sessions Ã¢â€ â€™ Alerts Ã¢â€ â€™ Security**
+**Overview -> Trading -> Telegram -> G2 Device -> Sessions -> Alerts -> Security**
 
 The demo reuses the production companion UI and live public Binance Spot Testnet chart feed. Account-bound data is explicitly marked sample data; all mutations are disabled.
 
@@ -51,7 +55,7 @@ Esvane is not a phone dashboard squeezed onto glasses. The G2 application reduce
 
 - Reads real Binance Spot Testnet market/account state in authenticated production.
 - Reads real linked Telegram Bot API messages.
-- Real Telegram Desktop Ã¢â€ â€™ production webhook Ã¢â€ â€™ Esvane parsing E2E passed.
+- Real Telegram Desktop -> production webhook -> Esvane parsing E2E passed.
 - Separate G2 simulator/provider rehearsals verified an explicit user-confirmed Spot Testnet order lifecycle.
 - Testnet virtual funds only.
 
@@ -68,6 +72,7 @@ No live money; no custody; no withdrawals/transfers; no autonomous or signal-tri
 - Production builds: PASS
 - Public Demo E2E: PASS
 - Real Telegram production E2E: PASS
+- Demo film: 90.000 seconds, 1920x1080, 30fps, H.264/AAC
 - G2 package: Esvane 0.2.0, SDK 0.0.16, min app 2.2.10
 
 ## Build-window disclosure
