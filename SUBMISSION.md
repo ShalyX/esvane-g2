@@ -78,3 +78,11 @@ No live money; no custody; no withdrawals/transfers; no autonomous or signal-tri
 ## Build-window disclosure
 
 Pre-window work was limited to concept/track validation, a standalone Binance Spot Testnet feasibility probe and an Even Hub SDK/simulator smoke test. The submitted Esvane product implementation was built during the hackathon period.
+## Even Hub API feature requests
+
+1. **Simulator input parity with hardware** - expose deterministic injection for exact-region tap, ring and gesture events using the same SDK payloads emitted by G2 hardware. This would remove the current gap where generic simulator input cannot reproduce every captured interaction region.
+2. **Headless/scriptable simulator control** - provide an official automation interface for navigation, input and screenshots so G2 apps can run repeatable CI end-to-end tests instead of relying on manual simulator control.
+3. **Official device-health telemetry** - expose bounded battery, connection, firmware and display-readiness state so companion apps can distinguish real device health from application/session state without inventing telemetry.
+4. **Standard companion authentication bridge** - provide a documented OAuth/deep-link handoff between an external companion login and the Even Hub WebView, including secure callback state transfer, to reduce custom pairing/auth plumbing.
+5. **Lightweight native chart primitive** - add a bounded line/sparkline drawing primitive optimized for the 576x288 display so market and sensor apps can render compact trends without encoding chart pixels as images.
+
