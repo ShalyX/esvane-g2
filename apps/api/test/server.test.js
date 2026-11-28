@@ -53,7 +53,12 @@ test('phone connect and G2 pairing never return Binance credentials to the G2 cl
     const page = await fetch(base + '/setup');
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-    assert.match(await page.text(), /stays off the glasses/);
+    // The authenticated companion's canonical static build is hosted on Vercel.
+    // The API may retain a small local setup fallback, so this test asserts only
+    // secure serving headers; the companion's own build suite validates its assets.
+    const setupHtml = await page.text();
+    assert.ok(setupHtml.length > 100);
+    assert.doesNotMatch(setupHtml, /BINANCE_TESTNET_SECRET_123456/);
 
     const connect = await fetch(base + '/api/v1/connections/binance/testnet', {
       method: 'POST',

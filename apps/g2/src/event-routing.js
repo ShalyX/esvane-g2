@@ -52,12 +52,12 @@ export function resolveEvenHubEvent(event, {
     return { action: 'SCROLL', eventType };
   }
 
-  // Clicks must carry the SDK's explicit CLICK_EVENT ordinal. Missing or
-  // malformed event types fail closed, especially for order confirmation.
-  const textClick = Boolean(event?.textEvent) &&
-    eventType === OsEventTypeList.CLICK_EVENT;
+  // Simulator 0.9.5 can omit the zero-valued system click ordinal.
+  // That fallback may navigate locally but never produces a trade action.
+  const textClick = event?.textEvent?.eventType === OsEventTypeList.CLICK_EVENT;
+  const implicitSystemClick = !event?.textEvent && sys?.eventType === undefined;
   const sysClick = Boolean(sys) &&
-    eventType === OsEventTypeList.CLICK_EVENT &&
+    (sys.eventType === OsEventTypeList.CLICK_EVENT || implicitSystemClick) &&
     [EventSourceType.TOUCH_EVENT_FROM_GLASSES_R, EventSourceType.TOUCH_EVENT_FROM_GLASSES_L]
       .includes(sys.eventSource);
 

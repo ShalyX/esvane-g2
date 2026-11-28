@@ -12,6 +12,9 @@ function fixtures() {
         { asset: 'BTC', free: '0.01230000', locked: '0.00010000' },
         { asset: 'USDT', free: '120.50000000', locked: '10.00000000' },
         { asset: 'DOGE', free: '0.00000000', locked: '0.00000000' },
+        { asset: '456', free: '10000.00000000', locked: '0.00000000' },
+        { asset: '\u6d4b\u8bd5\u5e01', free: '10000.00000000', locked: '0.00000000' },
+        { asset: '1INCH', free: '2.00000000', locked: '0.00000000' },
       ],
     },
     orders: [{
@@ -76,7 +79,12 @@ test('session context normalizes Spot market, balances, account-wide orders and 
   assert.equal(result.market.depth.bids.length, 1);
   assert.deepEqual(result.account.base, { asset: 'BTC', free: '0.01230000', locked: '0.00010000' });
   assert.deepEqual(result.account.quote, { asset: 'USDT', free: '120.50000000', locked: '10.00000000' });
-  assert.equal(result.account.balances.length, 2);
+  assert.equal(result.account.balances.length, 5);
+  assert.equal(result.account.balances.find((item) => item.asset === 'BTC').displayAsset, 'BTC');
+  assert.equal(result.account.balances.find((item) => item.asset === '1INCH').displayAsset, '1INCH');
+  assert.equal(result.account.balances.find((item) => item.asset === '456').displayAsset, 'UNKNOWN ASSET');
+  assert.equal(result.account.balances.find((item) => item.asset === '\u6d4b\u8bd5\u5e01').displayAsset, 'UNKNOWN ASSET');
+  assert.equal(result.account.balances.find((item) => item.asset === '456').asset, '456', 'raw identifier remains available to internal logic');
   assert.equal(result.activity.openOrderCount, 1);
   assert.equal(result.activity.openOrders[0].symbol, 'ETHUSDT', 'open orders are account-wide');
   assert.equal(result.activity.recentFills[0].side, 'BUY');
@@ -140,6 +148,25 @@ test('partial provider failures remain explicit and never become fabricated zero
   assert.equal(result.activity.openOrders, null);
   assert.equal(result.errors.account, 'BINANCE_NETWORK_UNAVAILABLE');
   assert.equal(result.errors.activity.openOrders, 'BINANCE_RATE_LIMITED');
+});
+
+test('trade data invalidation leaves market data warm and an older in-flight read cannot repopulate it', async () => {
+  const { service, calls } = createService();
+  await service.getContext({ session, symbol: 'BTCUSDT' });
+  service.invalidateTradingData(session.connectionId);
+  await service.getContext({ session, symbol: 'BTCUSDT' });
+  assert.deepEqual(calls, { symbol: 1, account: 2, orders: 2, fills: 2, ticker: 1, book: 1, klines: 1, depth: 1 });
+
+  const key = session.connectionId + ':BTCUSDT:fills';
+  service.invalidateTradingData(session.connectionId);
+  const earlier = Promise.withResolvers();
+  const pending = service.loadResource(key, 5000, () => earlier.promise);
+  service.invalidateTradingData(session.connectionId);
+  await service.loadResource(key, 5000, async () => 'after trade');
+  earlier.resolve('before trade');
+  await pending;
+  const cached = await service.loadResource(key, 5000, async () => assert.fail('should use newer cached value'));
+  assert.equal(cached.value, 'after trade');
 });
 
 test('each Spot data resource degrades independently without fabricating values or leaking credentials', async (t) => {

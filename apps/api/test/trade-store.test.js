@@ -114,15 +114,13 @@ test('trade capability challenge expires and a revoked device cannot retain trad
   ctx.close();
 });
 
-test('trade settings require user-supplied caps and bind notional to the market quote asset', () => {
+test('trade settings require configurable spread protection and bind it to the market quote asset', () => {
   const ctx = setup();
   assert.equal(ctx.trade.getTradeSettings(ctx.owner.userId, ctx.connected.connectionId, 'BTCUSDT'), null);
   assert.equal(ctx.trade.saveTradeSettings(ctx.owner.userId, ctx.connected.connectionId, {
-    symbol: 'BTCUSDT', quoteAsset: 'USDT', maxSpreadBps: 20, maxOrderNotional: '75.00',
-  }).maxOrderNotional, '75.00');
+    symbol: 'BTCUSDT', quoteAsset: 'USDT', maxSpreadBps: 20,   }).maxSpreadBps, 20);
   assert.equal(ctx.trade.saveTradeSettings(ctx.owner.userId, ctx.connected.connectionId, {
-    symbol: 'BTCUSDT', quoteAsset: 'USDT', maxSpreadBps: 0, maxOrderNotional: '75.00',
-  }), null);
+    symbol: 'BTCUSDT', quoteAsset: 'USDT', maxSpreadBps: 0,   }), null);
   ctx.close();
 });
 
@@ -131,8 +129,7 @@ test('immutable preview consumes one G2 confirmation and idempotency prevents du
   const granted = grantTradeAccess(ctx);
   const capability = granted.capability;
   ctx.trade.saveTradeSettings(ctx.owner.userId, ctx.connected.connectionId, {
-    symbol: 'BTCUSDT', quoteAsset: 'USDT', maxSpreadBps: 20, maxOrderNotional: '75.00',
-  });
+    symbol: 'BTCUSDT', quoteAsset: 'USDT', maxSpreadBps: 20,   });
   const draft = ctx.trade.createTradeIntent(ctx.companion, {
     symbol: 'BTCUSDT', side: 'BUY', price: '50000.00', quantity: '0.00100',
   });
@@ -149,7 +146,7 @@ test('immutable preview consumes one G2 confirmation and idempotency prevents du
     marketSnapshot: { bidPrice: '49999.00', askPrice: '50001.00', quoteAsOf: '2026-11-26T10:00:00.000Z' },
     accountSnapshot: { balanceAsset: 'USDT', freeBalance: '1000.00' },
     exchangeInfoHash: 'exchange-info-hash',
-    riskSnapshot: { notional: '50', spreadBps: 1, maxSpreadBps: 20, maxOrderNotional: '75.00' },
+    riskSnapshot: { notional: '50', spreadBps: 1, maxSpreadBps: 20, },
   });
   assert.equal(preview.ok, true);
   assert.equal(ctx.trade.getTradePreview(capability, preview.previewId).status, 'AWAITING_G2_CONFIRMATION');
@@ -208,7 +205,7 @@ test('editing a user-authored draft invalidates its previous G2 preview', () => 
     marketSnapshot: { bidPrice: '49999.00', askPrice: '50001.00' },
     accountSnapshot: { balanceAsset: 'USDT', freeBalance: '1000.00' },
     exchangeInfoHash: 'exchange-info-hash',
-    riskSnapshot: { notional: '50', spreadBps: 1, maxSpreadBps: 20, maxOrderNotional: '75.00' },
+    riskSnapshot: { notional: '50', spreadBps: 1, maxSpreadBps: 20, },
   });
   assert.equal(preview.ok, true);
 

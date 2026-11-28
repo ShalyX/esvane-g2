@@ -231,6 +231,62 @@ test('MTProto session is encrypted at rest and connector revocation clears sessi
   }
 });
 
+test('linked bot private chat acts as a private signal inbox while unlinked private messages are ignored', async () => {
+  const ctx = setup();
+  try {
+    const config = {
+      telegramBotToken: '123:abcdefghijklmnopqrstuvwxyzABCDE',
+      telegramBotWebhookSecret: 'abcdefghijklmnopqrstuvwxyz123456',
+      telegramBotWebhookUrl: 'https://api.example.test/api/v1/webhooks/telegram/bot',
+    };
+    const adapter = new TelegramBotApiAdapter({
+      config, telegramStore: ctx.telegramStore, ingestion: ctx.ingestion,
+      fetchImpl: async () => ({ ok: true, async json() { return { ok: true, result: true }; } }),
+      clock: () => ctx.now(),
+    });
+    const challenge = ctx.telegramStore.createBotLinkChallenge(ctx.owner.userId);
+    assert.equal(ctx.telegramStore.consumeBotLinkChallenge({
+      code: challenge.code, telegramUserId: 43001, username: 'private_trader', firstName: 'Private',
+    }).ok, true);
+
+    assert.equal(await adapter.handleWebhook({
+      update_id: 501,
+      message: {
+        chat: { id: 43001, type: 'private' },
+        from: { id: 43001, username: 'private_trader', first_name: 'Private' },
+        message_id: 77, date: Math.floor(ctx.now() / 1000),
+        text: 'BUY BTCUSDT ENTRY: 65000 SL: 64000 TP1: 68000',
+      },
+    }, config.telegramBotWebhookSecret), true);
+
+    const [source] = ctx.telegramStore.listSources(ctx.owner.userId, 'BOT_API');
+    assert.equal(source.chatType, 'unknown');
+    assert.match(source.displayName, /private inbox/i);
+    assert.equal(source.enabled, true);
+    assert.equal(source.status, 'ACTIVE');
+    assert.equal(source.visibilityStatus, 'FULL');
+    const [signal] = ctx.telegramStore.listSignals(ctx.owner.userId);
+    assert.equal(signal.status, 'READY_FOR_ORDER_DRAFT');
+    assert.equal(signal.symbol, 'BTCUSDT');
+    assert.equal(signal.side, 'BUY');
+    assert.equal(signal.entryPrice, '65000');
+
+    assert.equal(await adapter.handleWebhook({
+      update_id: 502,
+      message: {
+        chat: { id: 99999, type: 'private' },
+        from: { id: 99999, username: 'unlinked' },
+        message_id: 78, date: Math.floor(ctx.now() / 1000),
+        text: 'BUY ETHUSDT ENTRY: 3200',
+      },
+    }, config.telegramBotWebhookSecret), true);
+    assert.equal(ctx.telegramStore.listSources(ctx.other.userId, 'BOT_API').length, 0);
+    assert.equal(ctx.telegramStore.listSignals(ctx.owner.userId).length, 1);
+  } finally {
+    ctx.close();
+  }
+});
+
 test('Bot webhook requires its secret and never reads unselected message bodies', async () => {
   const ctx = setup();
   try {

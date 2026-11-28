@@ -290,6 +290,30 @@ export class TelegramMtprotoManager {
     return results;
   }
 
+  async resolveJoinedChannel(ownerUserId, username) {
+    const client = this.clients.get(ownerUserId);
+    if (!client) throw new Error('TELEGRAM_MTPROTO_NOT_CONNECTED');
+    try {
+      const channel = await client.getEntity('@' + username);
+      if (channel?.className !== 'Channel' || channel.megagroup || channel.left) {
+        throw new Error('TELEGRAM_CHANNEL_NOT_JOINED');
+      }
+      const membership = await client.invoke(new Api.channels.GetParticipant({
+        channel, participant: new Api.InputPeerSelf(),
+      }));
+      if (!['ChannelParticipant', 'ChannelParticipantSelf', 'ChannelParticipantAdmin', 'ChannelParticipantCreator']
+        .includes(membership?.participant?.className)) throw new Error('TELEGRAM_CHANNEL_NOT_JOINED');
+      return {
+        chatId: toId(utils.getPeerId(new Api.PeerChannel({ channelId: channel.id }))),
+        chatType: 'channel',
+        title: String(channel.title || 'Telegram channel').slice(0, 160),
+        username: channel.username || username,
+      };
+    } catch {
+      throw new Error('TELEGRAM_CHANNEL_NOT_JOINED_OR_UNAVAILABLE');
+    }
+  }
+
   async disconnect(ownerUserId) {
     const client = this.clients.get(ownerUserId);
     this.clients.delete(ownerUserId);

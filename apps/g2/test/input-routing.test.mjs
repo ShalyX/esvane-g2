@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveTradeCaptureAction } from '../src/input-routing.js';
+import { resolveTradeCaptureAction, tradePreviewExpired } from '../src/input-routing.js';
+
+test('preview expiry fails closed at the exact deadline and on missing timestamps', () => {
+  const now = Date.parse('2026-11-27T15:00:00.000Z');
+  assert.equal(tradePreviewExpired({ expiresAt: '2026-11-27T15:00:00.001Z' }, now), false);
+  assert.equal(tradePreviewExpired({ expiresAt: '2026-11-27T15:00:00.000Z' }, now), true);
+  assert.equal(tradePreviewExpired({ expiresAt: 'invalid' }, now), true);
+  assert.equal(tradePreviewExpired({}, now), true);
+});
 
 test('only the exact captured preview region can confirm an order', () => {
   const ready = {

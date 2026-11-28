@@ -92,6 +92,8 @@ test('Telegram signal inbox and detail screens show source, explicit fields and 
   assert.match(inboxText, /BTCUSDT BUY 65000/);
   assert.match(inboxText, /Private Desk/);
   assert.equal(validateEvenHubPageContainer(inbox.page).valid, true);
+  assert.deepEqual(inbox.page.textObject.filter((item) => item.isEventCapture === 1)
+    .map((item) => item.containerName), ['footer']);
 
   const detail = buildScreenPage('SIGNAL_DETAIL', context, { signals, signalOffset: 0 });
   const detailText = detail.page.textObject.map((item) => item.content).join('\n');
@@ -164,7 +166,8 @@ test('active alert state and one-time crossing banner are represented without im
 test('Session Pulse exposes both quote lines and Market shows five bid and ask levels side by side', () => {
   const session = buildScreenPage('SESSION', context);
   const sessionText = session.page.textObject.map((item) => item.content).join('\n');
-  assert.match(sessionText, /BID 50000\.00000000/);
+  assert.match(sessionText, /BID 50000  ASK 50000\.1/);
+  assert.match(sessionText, /DOUBLE-TAP EXIT/);
   assert.match(sessionText, /SPREAD 0\.1 \/ 0\.000199%/);
 
   const levels = Array.from({ length: 5 }, (_, index) => ({
@@ -325,6 +328,25 @@ test('Account pins selected base/quote balances and scrolls only the remaining S
   assert.match(scrolledFooter.content, /SCROLL HOLDINGS/);
 });
 
+test('Account screen masks malformed asset identifiers without changing reported balances', () => {
+  const malformed = {
+    ...context,
+    account: {
+      ...context.account,
+      balances: [
+        ...context.account.balances,
+        { asset: '456', displayAsset: 'UNKNOWN ASSET', free: '10000.00000000', locked: '0' },
+        { asset: '\u6d4b\u8bd5\u5e01', displayAsset: 'UNKNOWN ASSET', free: '10000.00000000', locked: '0' },
+      ],
+    },
+  };
+  const built = buildScreenPage('ACCOUNT', malformed);
+  const holdings = built.page.textObject.find((item) => item.containerName === 'holdings');
+  assert.match(holdings.content, /UNKNOWN ASSET FREE 10000\.00000000 LOCKED 0/);
+  assert.doesNotMatch(holdings.content, /456|\u6d4b\u8bd5\u5e01/);
+  assert.match(holdings.content, /ETH FREE 0\.25000000/);
+});
+
 test('Trade screen renders a complete Testnet preview and captures only the exact one-tap confirmation region', () => {
   const preview = {
     canonicalOrder: {
@@ -336,11 +358,14 @@ test('Trade screen renders a complete Testnet preview and captures only the exac
       freeBalance: '1000.00', balanceAsset: 'USDT', quoteAsOf: Date.now(),
     },
     riskSnapshot: {
-      notional: '50', maxSpreadBps: 10, maxOrderNotional: '100.00', quoteAsset: 'USDT',
+      notional: '50', maxSpreadBps: 10, quoteAsset: 'USDT',
     },
   };
   const built = buildScreenPage('TRADE', context, {
-    trade: { status: 'PREVIEW_READY', preview, message: 'REVIEW EVERY FIELD · TESTNET ONLY' },
+    trade: {
+      status: 'PREVIEW_READY', preview, message: 'REVIEW EVERY FIELD · TESTNET ONLY',
+      intent: { origin: 'TELEGRAM', source: { name: 'Trade Signals', connector: 'BOT_API' } },
+    },
   });
   const validation = validateEvenHubPageContainer(built.page);
   assert.equal(validation.valid, true, validation.code);
@@ -351,13 +376,14 @@ test('Trade screen renders a complete Testnet preview and captures only the exac
   const text = built.page.textObject.map((item) => item.content).join('\n');
   assert.match(text, /SPOT TESTNET/);
   assert.match(text, /BUY BTCUSDT LIMIT GTC/);
+  assert.match(text, /TELEGRAM · Trade Signals/);
   assert.match(text, /PRICE 50000\.00/);
   assert.match(text, /QTY 0\.00100/);
   assert.match(text, /NOTIONAL 50 USDT/);
   assert.match(text, /BID 49999\.00/);
   assert.match(text, /ASK 50001\.00/);
   assert.match(text, /FREE 1000\.00 USDT/);
-  assert.match(text, /CAP 100\.00 USDT/);
+  assert.doesNotMatch(text, /CAP 100\.00 USDT/);
 
   const waiting = buildScreenPage('TRADE', context, {
     trade: {

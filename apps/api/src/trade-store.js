@@ -25,8 +25,10 @@ function normalizeOrderStatus(status) {
   if (allowed.has(status)) return status;
   if (status === 'PENDING_CANCEL') return 'CANCEL_REQUESTED';
   if (status === 'EXPIRED_IN_MATCH') return 'EXPIRED';
-  return 'ACCEPTED';
+  return null;
 }
+
+const TERMINAL_ORDER_STATES = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED']);
 
 export class TradeExecutionStore {
   constructor({ db, vault, pairingPepper, clock = () => Date.now() }) {
@@ -312,33 +314,31 @@ export class TradeExecutionStore {
 
   getTradeSettings(ownerUserId, connectionId, symbol) {
     if (!validSymbol(symbol)) return null;
-    const row = this.db.prepare('SELECT symbol, quote_asset, max_spread_bps, max_order_notional, updated_at FROM trade_settings WHERE owner_user_id = ? AND connection_id = ? AND symbol = ?')
+    const row = this.db.prepare('SELECT symbol, quote_asset, max_spread_bps, updated_at FROM trade_settings WHERE owner_user_id = ? AND connection_id = ? AND symbol = ?')
       .get(ownerUserId, connectionId, symbol);
     return row ? {
       symbol: row.symbol,
       quoteAsset: row.quote_asset,
       maxSpreadBps: row.max_spread_bps,
-      maxOrderNotional: row.max_order_notional,
       updatedAt: row.updated_at,
     } : null;
   }
 
-  saveTradeSettings(ownerUserId, connectionId, { symbol, quoteAsset, maxSpreadBps, maxOrderNotional }) {
+  saveTradeSettings(ownerUserId, connectionId, { symbol, quoteAsset, maxSpreadBps }) {
     if (!ownerUserId || !connectionId || !validSymbol(symbol) ||
         typeof quoteAsset !== 'string' || !/^[A-Z0-9]{2,12}$/.test(quoteAsset) ||
-        !Number.isInteger(maxSpreadBps) || maxSpreadBps < 1 || maxSpreadBps > 10000 ||
-        !parseDecimal(maxOrderNotional, { positive: true })) return null;
+        !Number.isInteger(maxSpreadBps) || maxSpreadBps < 1 || maxSpreadBps > 10000) return null;
     const connection = this.db.prepare(`SELECT id FROM exchange_connections
       WHERE id = ? AND owner_user_id = ? AND status = 'ACTIVE'`).get(connectionId, ownerUserId);
     if (!connection) return null;
     const now = iso(this.clock());
     this.db.prepare(`INSERT INTO trade_settings
-      (owner_user_id, connection_id, symbol, quote_asset, max_spread_bps, max_order_notional, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      (owner_user_id, connection_id, symbol, quote_asset, max_spread_bps, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(owner_user_id, connection_id, symbol) DO UPDATE SET
         quote_asset = excluded.quote_asset, max_spread_bps = excluded.max_spread_bps,
-        max_order_notional = excluded.max_order_notional, updated_at = excluded.updated_at`)
-      .run(ownerUserId, connectionId, symbol, quoteAsset, maxSpreadBps, maxOrderNotional, now);
+        updated_at = excluded.updated_at`)
+      .run(ownerUserId, connectionId, symbol, quoteAsset, maxSpreadBps, now);
     return this.getTradeSettings(ownerUserId, connectionId, symbol);
   }
 
@@ -438,11 +438,20 @@ export class TradeExecutionStore {
       time_in_force, price, quantity, status, created_at, updated_at
       FROM trade_intents WHERE id = ? AND owner_user_id = ? AND connection_id = ?`)
       .get(intentId, ownerUserId, connectionId);
-    return row ? {
+    if (!row) return null;
+    const source = row.source_signal_id && this.db.prepare(`SELECT src.display_name, src.connector_type
+      FROM telegram_signal_cards s JOIN telegram_sources src ON src.id = s.source_id
+      JOIN telegram_connectors c ON c.id = s.connector_id
+      WHERE s.id = ? AND s.owner_user_id = ? AND src.enabled = 1 AND src.status = 'ACTIVE'
+        AND src.revoked_at IS NULL AND c.status = 'ACTIVE' AND s.expires_at > ?
+        AND s.status IN ('NEW','NEEDS_REVIEW','READY_FOR_ORDER_DRAFT')`)
+      .get(row.source_signal_id, ownerUserId, iso(this.clock()));
+    return {
       intentId: row.id,
       pairedDeviceId: row.paired_device_id,
       origin: row.origin,
       sourceSignalId: row.source_signal_id,
+      source: source ? { name: source.display_name, connector: source.connector_type } : null,
       symbol: row.symbol,
       side: row.side,
       orderType: row.order_type,
@@ -452,7 +461,7 @@ export class TradeExecutionStore {
       status: row.status,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-    } : null;
+    };
   }
 
   getCurrentTradeIntent(capability) {
@@ -586,17 +595,21 @@ export class TradeExecutionStore {
 
   invalidateTradePreview(capability, previewId, reason) {
     if (!capability?.ownerUserId || !capability.pairedDeviceId) return false;
-    const row = this.db.prepare(`SELECT intent_id FROM trade_previews
-      WHERE id = ? AND owner_user_id = ? AND paired_device_id = ? AND status = 'AWAITING_G2_CONFIRMATION'`)
-      .get(previewId, capability.ownerUserId, capability.pairedDeviceId);
-    if (!row) return false;
     const now = iso(this.clock());
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare(`UPDATE trade_previews SET status = 'INVALIDATED'
-        WHERE id = ? AND status = 'AWAITING_G2_CONFIRMATION'`).run(previewId);
-      this.db.prepare(`UPDATE trade_intents SET status = 'INVALIDATED', updated_at = ?
-        WHERE id = ? AND owner_user_id = ?`).run(now, row.intent_id, capability.ownerUserId);
+      const row = this.db.prepare(`UPDATE trade_previews SET status = 'INVALIDATED'
+        WHERE id = ? AND owner_user_id = ? AND connection_id = ? AND paired_device_id = ?
+          AND device_session_id = ? AND status = 'AWAITING_G2_CONFIRMATION'
+        RETURNING intent_id`).get(previewId, capability.ownerUserId, capability.connectionId,
+        capability.pairedDeviceId, capability.deviceSessionId);
+      if (!row) {
+        this.db.exec('ROLLBACK');
+        return false;
+      }
+      this.db.prepare(`UPDATE trade_intents SET status = 'DRAFT', updated_at = ?
+        WHERE id = ? AND owner_user_id = ? AND status = 'AWAITING_G2_CONFIRMATION'`)
+        .run(now, row.intent_id, capability.ownerUserId);
       this._audit({
         ownerUserId: capability.ownerUserId,
         connectionId: capability.connectionId,
@@ -651,7 +664,7 @@ export class TradeExecutionStore {
       }
       if (Date.parse(preview.expires_at) <= this.clock()) {
         this.db.prepare("UPDATE trade_previews SET status = 'EXPIRED' WHERE id = ?").run(previewId);
-        this.db.prepare("UPDATE trade_intents SET status = 'INVALIDATED', updated_at = ? WHERE id = ?").run(now, preview.intent_id);
+        this.db.prepare("UPDATE trade_intents SET status = 'DRAFT', updated_at = ? WHERE id = ?").run(now, preview.intent_id);
         this.db.exec('COMMIT');
         return { ok: false, reason: 'TRADE_PREVIEW_EXPIRED' };
       }
@@ -790,18 +803,30 @@ export class TradeExecutionStore {
     }
   }
 
-  updateOrderFromProvider(orderId, providerOrder) {
-    if (!providerOrder || typeof providerOrder !== 'object') return null;
-    const row = this.db.prepare('SELECT * FROM exchange_orders WHERE id = ?').get(orderId);
-    if (!row) return null;
-    const status = normalizeOrderStatus(providerOrder.status);
-    const providerOrderId = providerOrder.orderId == null ? row.provider_order_id : String(providerOrder.orderId);
-    const executed = typeof providerOrder.executedQty === 'string' ? providerOrder.executedQty : row.executed_quantity;
-    const cumulative = typeof providerOrder.cummulativeQuoteQty === 'string'
-      ? providerOrder.cummulativeQuoteQty : row.cumulative_quote;
-    const now = iso(this.clock());
+  updateOrderFromProvider(orderId, providerOrder, { resolveRejectedCancel = false } = {}) {
+    const status = normalizeOrderStatus(providerOrder?.status);
+    const providerOrderId = String(providerOrder?.orderId ?? '');
+    if (!status || !/^[1-9]\d{0,18}$/.test(providerOrderId) ||
+        (typeof providerOrder.orderId === 'number' && !Number.isSafeInteger(providerOrder.orderId))) return null;
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const row = this.db.prepare('SELECT * FROM exchange_orders WHERE id = ?').get(orderId);
+      if (!row || (row.provider_order_id && row.provider_order_id !== providerOrderId) ||
+          (providerOrder.symbol && providerOrder.symbol !== row.symbol)) {
+        this.db.exec('ROLLBACK');
+        return null;
+      }
+      const cancelPending = ['CANCEL_REQUESTED', 'CANCEL_UNKNOWN'].includes(row.status);
+      if ((TERMINAL_ORDER_STATES.has(row.status) && row.status !== status) ||
+          (cancelPending && !TERMINAL_ORDER_STATES.has(status) && !resolveRejectedCancel) ||
+          (row.status === 'PARTIALLY_FILLED' && status === 'NEW')) {
+        this.db.exec('COMMIT');
+        return this._mapOrder(row);
+      }
+      const executed = typeof providerOrder.executedQty === 'string' ? providerOrder.executedQty : row.executed_quantity;
+      const cumulative = typeof providerOrder.cummulativeQuoteQty === 'string'
+        ? providerOrder.cummulativeQuoteQty : row.cumulative_quote;
+      const now = iso(this.clock());
       this.db.prepare(`UPDATE exchange_orders SET provider_order_id = ?, executed_quantity = ?,
         cumulative_quote = ?, provider_status = ?, status = ?, last_reconciled_at = ?, updated_at = ?
         WHERE id = ?`)
@@ -827,15 +852,10 @@ export class TradeExecutionStore {
   }
 
   markCancelRequested(orderId) {
-    const row = this.db.prepare('SELECT * FROM exchange_orders WHERE id = ?').get(orderId);
-    if (!row) return null;
-    if (!['NEW', 'PARTIALLY_FILLED', 'ACCEPTED', 'CANCEL_UNKNOWN', 'CANCEL_REQUESTED'].includes(row.status)) {
-      return this._mapOrder(row);
-    }
-    const now = iso(this.clock());
-    this.db.prepare("UPDATE exchange_orders SET status = 'CANCEL_REQUESTED', updated_at = ? WHERE id = ?")
-      .run(now, orderId);
-    return this._mapOrder(this.db.prepare('SELECT * FROM exchange_orders WHERE id = ?').get(orderId));
+    const row = this.db.prepare(`UPDATE exchange_orders SET status = 'CANCEL_REQUESTED', updated_at = ?
+      WHERE id = ? AND status IN ('NEW','PARTIALLY_FILLED','ACCEPTED') RETURNING *`)
+      .get(iso(this.clock()), orderId);
+    return row ? this._mapOrder(row) : null;
   }
 
   markCancelUnknown(orderId, reason = 'CANCEL_OUTCOME_UNKNOWN') {

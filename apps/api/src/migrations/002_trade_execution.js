@@ -7,7 +7,6 @@ export function applyTradeExecutionMigration(db, clock = () => Date.now()) {
       symbol TEXT NOT NULL,
       quote_asset TEXT NOT NULL,
       max_spread_bps INTEGER NOT NULL CHECK (max_spread_bps BETWEEN 1 AND 10000),
-      max_order_notional TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (owner_user_id, connection_id, symbol)
     )`);

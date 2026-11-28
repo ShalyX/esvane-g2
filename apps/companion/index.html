@@ -4,193 +4,102 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Esvane — Private Setup</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <title>Esvane — Companion</title>
   <link rel="stylesheet" href="/setup.css">
+  <link rel="stylesheet" href="/companion-visual.css">
+  <script type="module" src="/app-shell.js"></script>
   <script type="module" src="/setup.js"></script>
 </head>
 <body>
-  <main class="shell">
+  <div class="shell">
     <header class="topbar">
-      <a class="wordmark" href="/setup"><span class="mark">ES</span> ESVANE</a>
-      <span class="environment"><i></i> SPOT TESTNET ONLY</span>
+      <a class="wordmark" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Esvane</a>
+      <span class="environment">Binance Spot Testnet</span>
     </header>
-    <section class="intro">
-      <p class="kicker">PRIVATE DEVICE SETUP / 01</p>
-      <h1>Your exchange key<br><em>stays off the glasses.</em></h1>
-      <p class="lede">Connect your Binance Spot Testnet account here. Then pair your G2 with a short-lived code. The glasses receive a limited session token — never your API key or secret.</p>
-    </section>
-    <section class="panel auth-panel" id="auth-panel">
-      <div class="panel-heading">
-        <span class="step">01</span>
-        <div><h2>Sign in to Esvane</h2><p>Use your own secure account. Binance connections and G2 sessions are isolated by identity.</p></div>
-      </div>
-      <button type="button" id="login-button">Continue with secure sign-in <span>↗</span></button>
-      <p class="footnote">Authentication is handled by Auth0 Universal Login. Esvane never sees your password.</p>
-    </section>
-    <section class="panel identity-panel" id="identity-panel" hidden>
-      <div class="panel-heading">
-        <span class="step">✓</span>
-        <div><h2>Identity verified</h2><p id="identity-text">Signed in</p></div>
-      </div>
-      <button type="button" class="quiet-button" id="logout-button">Sign out</button>
-    </section>
-    <section class="panel claim-panel" id="claim-panel" hidden>
-      <div class="panel-heading">
-        <span class="step">02</span>
-        <div><h2>Existing connection found</h2><p id="claim-text">Checking ownership…</p></div>
-      </div>
-      <button type="button" id="claim-button" hidden>Claim existing Testnet connection <span>↗</span></button>
-    </section>
-    <section class="panel" id="connect-panel" hidden>
-      <div class="panel-heading">
-        <span class="step">01</span>
-        <div><h2>Connect Binance</h2><p>Your verified Esvane identity owns this encrypted Spot Testnet connection. Credentials never reach your glasses.</p></div>
-      </div>
-      <form id="connect-form" autocomplete="off" hidden>
-        <label for="api-key">Spot Testnet API key</label>
-        <input id="api-key" name="apiKey" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" required minlength="16" maxlength="256">
-        <label for="api-secret">Spot Testnet API secret</label>
-        <input id="api-secret" name="apiSecret" type="password" autocomplete="new-password" spellcheck="false" required minlength="16" maxlength="256">
-        <label class="consent">
-          <input id="trade-check" type="checkbox" required>
-          <span>I understand connection verification sends a signed <code>/api/v3/order/test</code> request. It validates Spot trading permission and <strong>does not place an order</strong> or reach the matching engine.</span>
-        </label>
-        <button type="submit" id="connect-button">Verify &amp; connect <span>↗</span></button>
-      </form>
-      <p class="footnote">Use a Spot Test Network key only. Required: account read + Spot trading. Withdrawal access is never requested or used.</p>
-    </section>
-    <section class="panel pairing-panel" id="pair-panel" hidden>
-      <div class="panel-heading">
-        <span class="step">02</span>
-        <div><h2>Pair your G2</h2><p id="connected-account">Binance Spot Testnet connected.</p></div>
-      </div>
-      <label for="pairing-code">Enter the 8-digit code shown on your glasses</label>
-      <input id="pairing-code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" placeholder="00000000" required>
-      <button type="button" id="pair-button">Approve this G2 <span>↗</span></button>
-      <div class="security-note"><span class="shield">✓</span><p>Approval gives this G2 a revocable, read-only session. Binance credentials remain encrypted on the backend.</p></div>
-      <button type="button" class="quiet-button" id="revoke-button">Disconnect Binance account</button>
-    </section>
-    <section class="panel settings-panel" id="settings-panel" hidden>
-      <div class="panel-heading">
-        <span class="step">03</span>
-        <div><h2>Configure your session</h2><p>Choose the one market shown on your G2 and create your own price thresholds.</p></div>
-      </div>
-      <form id="settings-form" class="settings-form" autocomplete="off">
-        <label for="selected-symbol">Selected Spot market</label>
-        <div class="field-row">
-          <input id="selected-symbol" type="text" value="BTCUSDT" minlength="3" maxlength="20" pattern="[A-Za-z0-9]{3,20}" autocapitalize="characters" spellcheck="false" required>
-          <button type="submit" id="save-settings-button">Save market</button>
+    <nav class="workspace-nav" id="workspace-nav" aria-label="Companion views" hidden>
+      <button type="button" data-view="drafts" aria-controls="drafts-view" aria-pressed="false">Drafts</button>
+      <button type="button" data-view="sources" aria-controls="sources-view" aria-pressed="false">Telegram</button>
+      <button type="button" data-view="setup" aria-controls="setup-view" aria-pressed="true">Setup</button>
+    </nav>
+    <main class="work-area">
+    <div class="session-summary" id="session-summary" hidden>
+      <ul class="session-connections" aria-label="Connection status">
+        <li id="session-binance">Checking Binance…</li>
+        <li id="session-g2">Checking G2…</li>
+      </ul>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite" hidden>
+      <span id="status-text"></span>
+    </div>
+    <div class="draft-desk" id="drafts-view" hidden>
+      <header class="page-title"><h1>Order draft</h1></header>
+      <aside class="inbox-panel" aria-labelledby="inbox-heading">
+        <div class="signal-heading">
+          <h2 id="inbox-heading">Telegram signals <span id="telegram-signal-count" class="visually-hidden">0 signals</span></h2>
+          <button type="button" class="quiet-button" id="telegram-refresh-button">Refresh</button>
         </div>
-        <p class="field-note">Use a Binance Spot Testnet symbol, for example BTCUSDT or ETHUSDT. Changing the selected market automatically disables alerts for the previous market.</p>
-      </form>
-      <div class="alert-section">
-        <div class="section-heading">
-          <div><p class="kicker">ACTIVE-SESSION RULES</p><h3>Price alerts</h3></div>
-          <span class="count" id="alert-count">0 / 20</span>
+        <div class="signal-list" id="telegram-signals-list" aria-live="polite">
+          <p class="empty-alerts">Waiting for a signal from your Telegram inbox or selected sources.</p>
         </div>
-        <form id="alert-form" class="alert-form" autocomplete="off">
-          <div class="alert-fields">
-            <div>
-              <label for="alert-direction">Trigger when price moves</label>
-              <select id="alert-direction">
-                <option value="ABOVE">Above</option>
-                <option value="BELOW">Below</option>
-              </select>
-            </div>
-            <div>
-              <label for="alert-price">Target price (quote asset)</label>
-              <input id="alert-price" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="70000" required>
-            </div>
+        <button type="button" class="quiet-button" id="open-sources" data-open-view="sources">Manage sources <span aria-hidden="true">↗</span></button>
+      </aside>
+      <section class="draft-panel" aria-labelledby="draft-market">
+        <div class="ticket-heading">
+          <h2 class="market-value" id="draft-market">—</h2>
+          <span>Limit order</span>
+        </div>
+        <form id="trade-draft-form" class="draft-form" autocomplete="off">
+          <p class="provenance" id="draft-source" hidden></p>
+          <div class="trade-fields ticket-fields">
+          <div class="side-control">
+            <label for="draft-side">Side</label>
+            <select id="draft-side">
+              <option value="BUY">Buy</option>
+              <option value="SELL">Sell</option>
+            </select>
           </div>
-          <button type="submit" id="add-alert-button">Add price alert <span>↗</span></button>
-        </form>
-        <div class="alerts-list" id="alerts-list" aria-live="polite">
-          <p class="empty-alerts">No price alerts configured.</p>
-        </div>
-        <p class="field-note">Alerts are evaluated only while the G2 app is open and receiving fresh market data. They are not background notifications.</p>
-      </div>
-      <div class="trade-section">
-        <div class="section-heading">
-          <div><p class="kicker">ORDER SAFETY /  01</p><h3>Risk limits</h3></div>
-          <span class="count" id="trade-quote-asset">USDT</span>
-        </div>
-        <form id="trade-settings-form" class="trade-form" autocomplete="off">
-          <div class="trade-fields">
-            <div>
-              <label for="max-spread-bps">Maximum spread (basis points)</label>
-              <input id="max-spread-bps" type="number" min="1" max="10000" step="1" inputmode="numeric" placeholder="Required" required>
-            </div>
-            <div>
-              <label for="max-order-notional">Per-order notional cap (<span id="notional-asset">USDT</span>)</label>
-              <input id="max-order-notional" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="Required" required>
-            </div>
+            <label class="amount-field" for="draft-price">
+              <span>Limit price</span>
+              <input id="draft-price" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00" aria-describedby="draft-quote-asset" required>
+              <span id="draft-quote-asset" class="asset-unit">USDT</span>
+            </label>
+            <label class="amount-field" for="draft-quantity">
+              <span>Quantity</span>
+              <input id="draft-quantity" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00" aria-describedby="draft-base-asset" required>
+              <span id="draft-base-asset" class="asset-unit">BTC</span>
+            </label>
           </div>
-          <button type="submit" id="save-trade-settings-button">Save risk limits <span>↗</span></button>
-          <p class="field-note">Both limits are mandatory. Esvane will block G2 confirmation if either limit is missing or exceeded. No automatic sizing or rounding is applied.</p>
+          <dl class="draft-totals">
+            <div class="order-total"><dt>Order value</dt><dd id="draft-notional">—</dd></div>
+            <div class="limit-line"><dt>Spread protection</dt><dd id="draft-limits">Checking…</dd></div>
+          </dl>
+          <button type="button" class="quiet-button" id="open-risk-settings" hidden>Set spread protection in Sessions</button>
+          <button type="submit" id="create-draft-button">Save draft for G2</button>
+          <p class="draft-feedback" id="draft-feedback" role="status"></p>
+          <p class="draft-handoff" id="trade-draft-status" aria-live="polite">You’ll review and confirm the order in Trade on G2.</p>
         </form>
-      </div>
-      <div class="trade-section">
+      </section>
+    </div>
+    <section class="companion-sources" id="sources-view" aria-labelledby="sources-heading" hidden>
+      <div class="panel telegram-section" id="telegram-section">
         <div class="section-heading">
-          <div><p class="kicker">DEVICE AUTHORIZATION / 02</p><h3>G2 trade access</h3></div>
+          <h1 id="sources-heading">Telegram sources</h1>
         </div>
-        <div class="devices-list" id="devices-list" aria-live="polite">
-          <p class="empty-alerts">Loading paired devices…</p>
-        </div>
-        <form id="trade-access-form" class="trade-form" autocomplete="off">
-          <label for="trade-access-code">8-digit code shown on your G2 Trade screen</label>
-          <input id="trade-access-code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" placeholder="00000000" required>
-          <button type="submit" id="enable-trade-access-button">Enable trade access for this G2 <span>↗</span></button>
-          <p class="field-note">This creates a separate, revocable 12-hour trade capability for the paired G2. The existing read-only session is not expanded.</p>
-        </form>
-      </div>
-      <div class="trade-section">
-        <div class="section-heading">
-          <div><p class="kicker">G2-FIRST EXECUTION / 03</p><h3>Prepare an order draft</h3></div>
-        </div>
-        <p class="field-note" id="trade-draft-status">No open order draft.</p>
-        <form id="trade-draft-form" class="trade-form" autocomplete="off">
-          <div class="trade-fields">
-            <div>
-              <label for="draft-side">Side</label>
-              <select id="draft-side">
-                <option value="BUY">Buy</option>
-                <option value="SELL">Sell</option>
-              </select>
-            </div>
-            <div>
-              <label for="draft-price">Limit price (<span id="draft-quote-asset">USDT</span>)</label>
-              <input id="draft-price" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="Exact price" required>
-            </div>
-          </div>
-          <label for="draft-quantity">Quantity (<span id="draft-base-asset">BTC</span>)</label>
-          <input id="draft-quantity" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="Exact quantity" required>
-          <button type="submit" id="create-draft-button">Create draft for G2 review <span>↗</span></button>
-          <p class="field-note">The phone only prepares your exact BUY/SELL LIMIT GTC parameters. It cannot approve or submit an order. You must inspect the complete preview and confirm with one deliberate tap on G2.</p>
-        </form>
-      </div>
-      <div class="trade-section telegram-section" id="telegram-section">
-        <div class="section-heading">
-          <div><p class="kicker">READ-ONLY SOURCES / 04</p><h3>Telegram integrations</h3></div>
-          <button type="button" class="small-button" id="telegram-refresh-button">Refresh</button>
-        </div>
-        <p class="field-note">Telegram messages are untrusted source material. Esvane only parses explicitly stated values using deterministic rules. Messages never authorize orders and are never sent to AI/ML services. Unacted signal excerpts expire after 24 hours.</p>
-        <aside class="telegram-policy-banner" role="note">
-          <strong>Telegram API disclosure and release gate</strong>
-          <p>Esvane is an independent third-party integration that uses the Telegram API; it is not affiliated with or endorsed by Telegram. MTProto signs in to your personal account through a third-party client, and Telegram warns that unofficial API clients may be monitored. You can revoke the session from Telegram Active Sessions.</p>
-          <p>Selected-source content is processed by deterministic rules only and is never sent to AI/ML systems. Official sponsored-message retrieval and display for MTProto channel content are not implemented yet. Do not use the MTProto connector with live channel sources until this compliance gate is cleared.</p>
-          <a href="https://core.telegram.org/api/terms" target="_blank" rel="noreferrer">Telegram API Terms</a> · <a href="https://core.telegram.org/api/sponsored-messages" target="_blank" rel="noreferrer">Sponsored-message requirements</a>
-        </aside>
+        <p class="page-caption">Paste or forward signals to the Esvane bot, or choose channels and groups to monitor.</p>
 
         <div class="connector-grid">
           <article class="connector-card">
             <div class="connector-title">
-              <div><p class="kicker">CONNECTOR A</p><h4>Telegram Bot API</h4></div>
+              <h2>Esvane bot</h2>
               <span class="connector-state" id="bot-api-status">Checking…</span>
             </div>
-            <p class="field-note">Link your Telegram identity privately, then add the Esvane bot to each channel or group you choose. Bot API source discovery is limited to chats where the linked account added the bot.</p>
-            <button type="button" id="bot-link-button">Generate private link command <span>↗</span></button>
+            <p class="field-note" id="bot-next-step">Link Telegram, then paste or forward signals to the bot. You can also add it to channels or groups.</p>
+            <div class="source-actions">
+              <button type="button" class="small-button" id="bot-link-button">Get link command</button>
+              <button type="button" class="quiet-button" id="bot-refresh-button">Refresh channels</button>
+            </div>
             <p class="telegram-instructions" id="bot-link-instructions" hidden aria-live="polite"></p>
-            <button type="button" class="quiet-button" id="bot-refresh-button">Refresh bot sources</button>
             <div class="source-list" id="bot-sources-list" aria-live="polite">
               <p class="empty-alerts">No Bot API sources discovered.</p>
             </div>
@@ -198,15 +107,16 @@
 
           <article class="connector-card">
             <div class="connector-title">
-              <div><p class="kicker">CONNECTOR B</p><h4>Personal Telegram account</h4></div>
+              <h2>Optional account sync</h2>
               <span class="connector-state" id="mtproto-status">Not connected</span>
             </div>
-            <p class="field-note">MTProto uses your own Telegram client session to monitor only the conversations you explicitly select. It does not import message history or send messages.</p>
+            <p class="field-note">Advanced conversation import. Not required for the Esvane bot signal inbox.</p>
+            <div id="mtproto-controls">
             <label class="consent telegram-consent">
               <input id="mtproto-risk-ack" type="checkbox">
-              <span>I understand this is a third-party MTProto client integration. Telegram may restrict API sessions or client activity. I accept the account-level risk and understand that I can revoke the session from Telegram's Active Sessions.</span>
+              <span>I accept the risk of using a third-party Telegram client. I can revoke the session in Telegram’s Active Sessions.</span>
             </label>
-            <button type="button" id="mtproto-connect-button">Connect with Telegram QR <span>↗</span></button>
+            <button type="button" id="mtproto-connect-button">Connect with a QR code</button>
             <div class="mtproto-qr-panel" id="mtproto-qr-panel" hidden>
               <img id="mtproto-qr" alt="Temporary Telegram login QR code">
               <p id="mtproto-auth-status" class="field-note" aria-live="polite">Waiting for Telegram approval…</p>
@@ -221,30 +131,160 @@
               <button type="button" class="small-button" id="mtproto-refresh-dialogs-button" disabled>Load my conversations</button>
               <button type="button" class="small-button remove-button" id="mtproto-disconnect-button" disabled>Disconnect account</button>
             </div>
+            <form id="mtproto-channel-form" hidden>
+              <label for="mtproto-channel-username">Joined channel username</label>
+              <input id="mtproto-channel-username" type="text" placeholder="@channel" maxlength="33" required>
+              <button type="submit" class="small-button">Select joined channel</button>
+            </form>
             <div class="source-list" id="mtproto-dialogs-list" aria-live="polite">
               <p class="empty-alerts">Connect your account to choose conversations.</p>
+            </div>
             </div>
           </article>
         </div>
 
-        <div class="signal-section">
-          <div class="section-heading">
-            <div><p class="kicker">DETERMINISTIC EXTRACTION / 05</p><h4>Signal inbox</h4></div>
-            <span class="count" id="telegram-signal-count">0 signals</span>
-          </div>
-          <div class="signal-list" id="telegram-signals-list" aria-live="polite">
-            <p class="empty-alerts">No selected-source signals yet.</p>
-          </div>
-          <p class="field-note">A parsed card is only a draft seed. Review and edit every field, select the active market, set both risk limits and create an order draft. Final confirmation remains on G2.</p>
-        </div>
-        <p class="footnote">Esvane is not affiliated with Telegram. Use of Telegram APIs is subject to <a href="https://core.telegram.org/api/terms" target="_blank" rel="noreferrer">Telegram API Terms</a>. Provider-flagged sponsored or paid-post content is labelled and never parsed as a trade signal. Official MTProto sponsored-message retrieval and display remain a release gate.</p>
+        <details class="telegram-policy-banner">
+          <summary>Telegram API disclosure</summary>
+          <p>Esvane is an independent third-party integration that uses the Telegram API. Telegram does not endorse Esvane. Personal-account sign-in uses MTProto, and Telegram may monitor or restrict unofficial clients. You can disconnect the session in Telegram’s Active Sessions.</p>
+          <p>Esvane copies only explicit values from new messages in selected sources. Telegram content stays out of AI and machine learning services. Excerpts from unused signals expire after 24 hours. Messages never authorize orders.</p>
+          <p>In the local MTProto preview, channel views display Telegram’s sponsored messages separately from signals. The hosted release keeps personal-account sign-in disabled during acceptance testing.</p>
+          <a href="https://core.telegram.org/api/terms" target="_blank" rel="noreferrer">Telegram API Terms</a> · <a href="https://core.telegram.org/api/sponsored-messages" target="_blank" rel="noreferrer">Sponsored messages</a>
+        </details>
       </div>
-      <button type="button" class="quiet-button disconnect-settings" id="disconnect-settings-button">Disconnect Binance account</button>
     </section>
-    <div class="status" id="status" role="status" aria-live="polite">
-      <span class="status-dot"></span><span id="status-text">Waiting for a Spot Testnet connection.</span>
+    <div class="setup-view" id="setup-view">
+      <section class="panel auth-panel" id="auth-panel">
+        <div class="page-title" id="setup-intro">
+          <h1>Sign in to Esvane</h1>
+          <p>Prepare limit orders for G2. Your Binance key stays off the glasses.</p>
+        </div>
+        <button type="button" id="login-button">Continue with Auth0</button>
+        <p class="footnote">Esvane never sees your password.</p>
+      </section>
+      <section class="panel claim-panel" id="claim-panel" hidden>
+        <div class="panel-heading">
+          <div><h2>Existing connection found</h2><p id="claim-text">Checking ownership…</p></div>
+        </div>
+        <button type="button" id="claim-button" hidden>Claim existing Testnet connection <span>↗</span></button>
+      </section>
+      <section class="panel" id="connect-panel" hidden>
+        <div class="panel-heading">
+          <div><h2>Connect Binance</h2><p>Use a Spot Testnet key with account read and Spot trading permissions.</p></div>
+        </div>
+        <form id="connect-form" autocomplete="off" hidden>
+          <label for="api-key">Spot Testnet API key</label>
+          <input id="api-key" name="apiKey" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" required minlength="16" maxlength="256">
+          <label for="api-secret">Spot Testnet API secret</label>
+          <input id="api-secret" name="apiSecret" type="password" autocomplete="new-password" spellcheck="false" required minlength="16" maxlength="256">
+          <label class="consent">
+            <input id="trade-check" type="checkbox" required>
+            <span>Verify my key with a signed test request. This check does not place an order.</span>
+          </label>
+          <button type="submit" id="connect-button">Verify and connect</button>
+        </form>
+        <p class="footnote">Esvane stores the key encrypted and never requests withdrawal access.</p>
+      </section>
+      <section class="panel pairing-panel" id="pair-panel" hidden>
+        <div class="panel-heading">
+          <div><h2>Pair your G2</h2><p id="connected-account">Binance Spot Testnet connected.</p></div>
+        </div>
+        <label for="pairing-code">Enter the 8-digit code shown on your glasses</label>
+        <input id="pairing-code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" placeholder="00000000" required>
+        <label class="consent" id="recover-draft-option" hidden>
+          <input type="checkbox" id="recover-draft">
+          <span>Move the open draft to this G2. Any earlier preview will expire.</span>
+        </label>
+        <button type="button" id="pair-button">Pair G2</button>
+        <p class="footnote">This creates a revocable, read-only session. Enable trade access separately below.</p>
+        <button type="button" class="quiet-button" id="revoke-button">Disconnect Binance account</button>
+      </section>
+      <section class="panel settings-panel" id="settings-panel" hidden>
+        <p class="setup-feedback" id="setup-feedback" role="status" hidden></p>
+        <div class="panel-heading">
+          <div><h1>Setup</h1></div>
+        </div>
+        <div class="setting-group">
+        <div class="section-heading"><h2>Market</h2></div>
+        <form id="settings-form" class="settings-form" autocomplete="off">
+          <label for="selected-symbol">Active market</label>
+          <div class="field-row">
+            <input id="selected-symbol" type="text" value="BTCUSDT" minlength="3" maxlength="20" pattern="[A-Za-z0-9]{3,20}" autocapitalize="characters" spellcheck="false" required>
+            <button type="submit" id="save-settings-button">Save market</button>
+          </div>
+          <p class="field-note">Use a Spot Testnet symbol such as BTCUSDT. Changing markets turns off your previous market’s alerts.</p>
+        </form>
+        </div>
+        <div class="setting-group trade-section" id="risk-limits" tabindex="-1">
+          <div class="section-heading">
+            <h2>Spread protection</h2>
+            <span class="visually-hidden" id="trade-quote-asset">USDT</span>
+          </div>
+          <form id="trade-settings-form" class="trade-form" autocomplete="off">
+            <div class="trade-fields spread-settings-fields">
+              <div>
+                <label for="max-spread-bps">Maximum spread (basis points)</label>
+                <input id="max-spread-bps" type="number" min="1" max="10000" step="1" inputmode="numeric" placeholder="Required" required>
+              </div>
+            </div>
+            <button type="submit" id="save-trade-settings-button">Save spread protection</button>
+            <p class="field-note">Orders must satisfy this spread threshold, Binance exchange filters and available balance before G2 review.</p>
+          </form>
+        </div>
+        <div class="setting-group alert-section">
+          <div class="section-heading">
+            <h2>Price alerts</h2>
+            <span class="count" id="alert-count">0 / 20</span>
+          </div>
+          <form id="alert-form" class="alert-form" autocomplete="off">
+            <div class="alert-fields">
+              <div>
+                <label for="alert-direction">Trigger when price moves</label>
+                <select id="alert-direction">
+                  <option value="ABOVE">Above</option>
+                  <option value="BELOW">Below</option>
+                </select>
+              </div>
+              <div>
+                <label for="alert-price">Target price (quote asset)</label>
+                <input id="alert-price" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="70000" required>
+              </div>
+            </div>
+            <button type="submit" id="add-alert-button">Add alert</button>
+          </form>
+          <div class="alerts-list" id="alerts-list" aria-live="polite">
+            <p class="empty-alerts">No price alerts configured.</p>
+          </div>
+          <p class="field-note">Alerts run while Esvane is open on G2 and receiving fresh prices.</p>
+        </div>
+        <div class="setting-group trade-section">
+          <div class="section-heading">
+            <h2>G2 trade access</h2>
+          </div>
+          <div class="devices-list" id="devices-list" aria-live="polite">
+            <p class="empty-alerts">Loading paired devices…</p>
+          </div>
+          <form id="trade-access-form" class="trade-form" autocomplete="off">
+            <label for="trade-access-code">8-digit code shown on your G2 Trade screen</label>
+            <input id="trade-access-code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" placeholder="00000000" required>
+            <button type="submit" id="enable-trade-access-button">Enable trade access</button>
+            <p class="field-note">Trade access expires after 12 hours. Revoking it keeps the read-only session active.</p>
+          </form>
+        </div>
+        <button type="button" class="quiet-button disconnect-settings" id="disconnect-settings-button">Disconnect Binance</button>
+      </section>
+      <section class="panel identity-panel" id="identity-panel" aria-label="Esvane account" hidden>
+        <p id="identity-text">Signed in</p>
+        <button type="button" class="quiet-button" id="logout-button">Sign out</button>
+      </section>
     </div>
-    <footer><span>ESVANE / PRIVATE COMPANION</span><span>NO LIVE-MONEY ACCESS</span></footer>
-  </main>
+    <dialog id="telegram-channel-view" class="telegram-channel" aria-labelledby="telegram-channel-title">
+      <header>
+        <h4 id="telegram-channel-title">Telegram channel</h4>
+        <button id="telegram-channel-close" type="button" class="small-button">Close</button>
+      </header>
+      <div id="telegram-channel-content"></div>
+    </dialog>
+    </main>
+  </div>
 </body>
 </html>

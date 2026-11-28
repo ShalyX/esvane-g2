@@ -111,6 +111,7 @@ export function loadConfig(env = process.env, options = {}) {
     trustProxy: env.TRUST_PROXY === 'true',
     telegramApiId,
     telegramApiHash,
+    telegramMtprotoPreviewEnabled: nodeEnv !== 'production' && env.TELEGRAM_MTPROTO_PREVIEW === 'true',
     telegramBotToken,
     telegramBotWebhookSecret,
     telegramBotWebhookUrl,

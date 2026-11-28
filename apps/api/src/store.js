@@ -586,6 +586,14 @@ export class SpotGuardStore {
   approvePairing({ setupToken, pairingCode, sessionTtlSeconds = 2_592_000 }) {
     const setup = this.getSetupConnection(setupToken);
     if (!setup) return { ok: false, reason: 'SETUP_SESSION_INVALID' };
+    return this.#approvePairingForConnection(setup, pairingCode, sessionTtlSeconds);
+  }
+
+  approveCompanionPairing({ companionSession, pairingCode, recoverDraft, sessionTtlSeconds = 2_592_000 }) {
+    return this.#approvePairingForConnection(companionSession, pairingCode, sessionTtlSeconds, recoverDraft);
+  }
+
+  #approvePairingForConnection(connection, pairingCode, sessionTtlSeconds, recoverDraft = false) {
     if (typeof pairingCode !== 'string' || !/^\d{8}$/.test(pairingCode)) {
       return { ok: false, reason: 'PAIRING_CODE_INVALID' };
     }
@@ -608,13 +616,25 @@ export class SpotGuardStore {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('INSERT INTO device_sessions (id, connection_id, owner_user_id, token_hash, scopes_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(sessionId, setup.connectionId, setup.ownerUserId, sha256(sessionToken), JSON.stringify(['session:read']), createdAt, sessionExpiresAt);
-      if (setup.ownerUserId) {
+        .run(sessionId, connection.connectionId, connection.ownerUserId, sha256(sessionToken), JSON.stringify(['session:read']), createdAt, sessionExpiresAt);
+      if (connection.ownerUserId) {
+        const deviceId = randomUUID();
         this.db.prepare('INSERT INTO paired_devices (id, owner_user_id, device_session_id, label, trade_enabled, created_at) VALUES (?, ?, ?, ?, 0, ?)')
-          .run(randomUUID(), setup.ownerUserId, sessionId, challenge.device_label, createdAt);
+          .run(deviceId, connection.ownerUserId, sessionId, challenge.device_label, createdAt);
+        if (recoverDraft) {
+          const draft = this.db.prepare(`SELECT id FROM trade_intents WHERE owner_user_id = ?
+            AND connection_id = ? AND status IN ('DRAFT','AWAITING_G2_CONFIRMATION')
+            ORDER BY created_at DESC LIMIT 1`).get(connection.ownerUserId, connection.connectionId);
+          if (draft) {
+            this.db.prepare(`UPDATE trade_previews SET status = 'INVALIDATED'
+              WHERE intent_id = ? AND status = 'AWAITING_G2_CONFIRMATION'`).run(draft.id);
+            this.db.prepare(`UPDATE trade_intents SET paired_device_id = ?, status = 'DRAFT', updated_at = ?
+              WHERE id = ?`).run(deviceId, createdAt, draft.id);
+          }
+        }
       }
       const updated = this.db.prepare("UPDATE pairing_challenges SET status = 'APPROVED', connection_id = ?, owner_user_id = ?, session_id = ?, delivery_ciphertext = ?, delivery_nonce = ?, delivery_tag = ?, delivery_expires_at = ? WHERE id = ? AND status = 'PENDING'")
-        .run(setup.connectionId, setup.ownerUserId, sessionId, delivery.ciphertext, delivery.nonce, delivery.tag, deliveryExpiresAt, challenge.id);
+        .run(connection.connectionId, connection.ownerUserId, sessionId, delivery.ciphertext, delivery.nonce, delivery.tag, deliveryExpiresAt, challenge.id);
       if (Number(updated.changes) !== 1) {
         this.db.exec('ROLLBACK');
         return { ok: false, reason: 'PAIRING_CODE_INVALID' };

@@ -30,8 +30,9 @@ export function applyMultiTenantIdentityMigration(db, clock = () => Date.now()) 
       db.exec("CREATE INDEX IF NOT EXISTS idx_price_alerts_owner ON price_alerts(owner_user_id, enabled, created_at)");
       db.prepare('INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)').run(1,'multi_tenant_identity_foundation',new Date(clock()).toISOString());
     }
+    // Earlier startup code could recreate the legacy index after migration 2 ran.
+    db.exec('DROP INDEX IF EXISTS one_active_binance_testnet_connection');
     if (!db.prepare('SELECT version FROM schema_migrations WHERE version = ?').get(2)) {
-      db.exec('DROP INDEX IF EXISTS one_active_binance_testnet_connection');
       db.exec("CREATE UNIQUE INDEX IF NOT EXISTS one_active_binance_testnet_connection_per_user ON exchange_connections(owner_user_id, provider, environment) WHERE status = 'ACTIVE' AND owner_user_id IS NOT NULL");
       db.prepare('INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)').run(2,'owner_scoped_active_connections',new Date(clock()).toISOString());
     }

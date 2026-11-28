@@ -8,7 +8,10 @@ import { createApiServer } from '../src/server.js';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 
-async function withTradeServer(run, { changeBookAfterPreview = false, extraSymbolFilters = [], exchangeFilters = [], openOrders = [] } = {}) {
+async function withTradeServer(run, {
+  changeBookAfterPreview = false, extraSymbolFilters = [], exchangeFilters = [], openOrders = [],
+  missFirstCancelLookup = false,
+} = {}) {
   const key = randomBytes(32);
   const vault = new SecretVault(key);
   const db = openDatabase(':memory:');
@@ -39,6 +42,7 @@ async function withTradeServer(run, { changeBookAfterPreview = false, extraSymbo
   let getOrderCalls = 0;
   let cancelCalls = 0;
   let providerStatus = 'NEW';
+  let canceledLookups = 0;
   let bookAsk = '50001.00';
   const symbolInfo = {
     symbol: 'BTCUSDT',
@@ -84,17 +88,21 @@ async function withTradeServer(run, { changeBookAfterPreview = false, extraSymbo
       assert.ok(apiKey.length && apiSecret.length);
       return { orderId: 7001, status: 'NEW', executedQty: '0', cummulativeQuoteQty: '0' };
     },
-    async getOrder(symbol, clientOrderId, apiKey, apiSecret) {
+    async getOrder(symbol, clientOrderId, apiKey, apiSecret, providerOrderId) {
       getOrderCalls += 1;
       assert.equal(symbol, 'BTCUSDT');
-      assert.ok(clientOrderId.startsWith('ESV'));
       assert.ok(apiKey.length && apiSecret.length);
+      if (providerStatus === 'CANCELED') {
+        if (providerOrderId !== '7001') throw new Error('Original client ID was replaced');
+        if (++canceledLookups === 1 && missFirstCancelLookup) throw new Error('Lookup temporarily unavailable');
+      }
       return { orderId: 7001, status: providerStatus, executedQty: '0', cummulativeQuoteQty: '0' };
     },
-    async cancelOrder(symbol, clientOrderId, apiKey, apiSecret) {
+    async cancelOrder(symbol, clientOrderId, apiKey, apiSecret, providerOrderId) {
       cancelCalls += 1;
       assert.equal(symbol, 'BTCUSDT');
       assert.ok(clientOrderId.startsWith('ESV'));
+      assert.equal(providerOrderId, '7001');
       assert.ok(apiKey.length && apiSecret.length);
       providerStatus = 'CANCELED';
       return { orderId: 7001, status: 'CANCELED' };
@@ -183,7 +191,7 @@ async function configureAndCreateDraft(base, companionToken) {
       Authorization: 'Bearer ' + companionToken,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ maxSpreadBps: 10, maxOrderNotional: '100.00' }),
+    body: JSON.stringify({ maxSpreadBps: 10 }),
   });
   assert.equal(saved.status, 200);
 
@@ -199,6 +207,47 @@ async function configureAndCreateDraft(base, companionToken) {
   assert.equal(draft.status, 201);
   return (await draft.json()).intent;
 }
+
+test('signed-in companion can re-pair to its existing connection without replacing the draft', async () => {
+  await withTradeServer(async ({ base, store, paired, companionToken, getPlaceCalls }) => {
+    const draft = await configureAndCreateDraft(base, companionToken);
+    const oldCapability = await grantCapability(base, paired.sessionToken, companionToken);
+    const previewResponse = await fetch(base + '/api/v1/trade-intents/' + draft.intentId + '/preview', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + oldCapability },
+    });
+    assert.equal(previewResponse.status, 201);
+    const { previewId } = await previewResponse.json();
+    const challenge = store.createPairingChallenge({ deviceLabel: 'G2 recovery' });
+    const approve = (origin, token) => fetch(base + '/api/v1/companion/pairing/approve', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ pairingCode: challenge.pairingCode, recoverDraft: true }),
+    });
+    assert.equal((await approve('https://untrusted.example', companionToken)).status, 403);
+    assert.equal((await approve(ORIGIN, paired.sessionToken)).status, 401);
+    assert.equal((await approve(ORIGIN, companionToken)).status, 200);
+    assert.equal((await approve(ORIGIN, companionToken)).status, 422);
+
+    const result = store.pollPairing({ challengeId: challenge.challengeId, pollToken: challenge.pollToken });
+    assert.equal(result.status, 'PAIRED');
+    const session = await fetch(base + '/api/v1/session', {
+      headers: { Authorization: 'Bearer ' + result.sessionToken },
+    });
+    assert.equal(session.status, 200);
+    assert.deepEqual((await session.json()).session.scopes, ['session:read']);
+    const current = await fetch(base + '/api/v1/companion/trade-intents/current', {
+      headers: { Authorization: 'Bearer ' + companionToken },
+    });
+    const recovered = (await current.json()).intent;
+    assert.ok(recovered.pairedDeviceId);
+    assert.equal(recovered.status, 'DRAFT');
+    for (const key of ['intentId', 'sourceSignalId', 'symbol', 'side', 'price', 'quantity']) {
+      assert.equal(recovered[key], draft[key]);
+    }
+    assert.equal(store.db.prepare('SELECT status FROM trade_previews WHERE id = ?').get(previewId).status, 'INVALIDATED');
+    assert.equal(getPlaceCalls(), 0);
+  });
+});
 
 test('G2 receives a separate trade capability; immutable preview confirms one Spot Testnet order idempotently', async () => {
   await withTradeServer(async ({ base, paired, companionToken, getPlaceCalls, getOrderCalls, getCancelCalls }) => {
@@ -254,7 +303,7 @@ test('G2 receives a separate trade capability; immutable preview confirms one Sp
     assert.equal(preview.canonicalOrder.timeInForce, 'GTC');
     assert.equal(preview.canonicalOrder.price, '50001.00');
     assert.equal(preview.riskSnapshot.notional, '50.001');
-    assert.equal(preview.riskSnapshot.maxOrderNotional, '100.00');
+    assert.equal(Object.hasOwn(preview.riskSnapshot, 'maxOrderNotional'), false);
     assert.ok(preview.confirmationToken);
 
     const confirmPayload = {
@@ -287,14 +336,19 @@ test('G2 receives a separate trade capability; immutable preview confirms one Sp
     assert.equal(listed.orders.length, 1);
     assert.equal(listed.orders[0].clientOrderId, accepted.order.clientOrderId);
 
-    const canceled = await fetch(base + '/api/v1/orders/' + accepted.order.orderId + '/cancel', {
-      method: 'POST',
-      headers: capabilityHeader,
-    });
-    assert.equal(canceled.status, 200);
-    assert.equal((await canceled.json()).order.status, 'CANCELED');
+    const orderUrl = base + '/api/v1/orders/' + accepted.order.orderId;
+    const cancel = () => fetch(orderUrl + '/cancel', { method: 'POST', headers: capabilityHeader });
+    const canceled = await Promise.all([cancel(), cancel()]);
+    const results = await Promise.all(canceled.map((response) => response.json()));
+    assert.ok(canceled.every((response) => response.status === 200));
+    assert.ok(results.some((result) => result.order.status === 'CANCELED'));
     assert.equal(getCancelCalls(), 1);
     assert.equal(getOrderCalls(), 2);
+    const reconciled = await fetch(orderUrl, { headers: capabilityHeader });
+    const final = (await reconciled.json()).order;
+    assert.equal(final.status, 'CANCELED');
+    assert.equal(final.providerOrderId, '7001');
+    assert.equal(getOrderCalls(), 3);
 
     const devices = await fetch(base + '/api/v1/companion/devices', {
       headers: { Authorization: 'Bearer ' + companionToken },
@@ -316,7 +370,7 @@ test('G2 receives a separate trade capability; immutable preview confirms one Sp
     });
     assert.equal(readStillValid.status, 200);
     assert.deepEqual((await readStillValid.json()).session.scopes, ['session:read']);
-  });
+  }, { missFirstCancelLookup: true });
 });
 
 test('changed market state invalidates the immutable preview and sends no order', async () => {
@@ -342,17 +396,48 @@ test('changed market state invalidates the immutable preview and sends no order'
     assert.equal(confirm.status, 409);
     assert.equal((await confirm.json()).error, 'TRADE_PREVIEW_INVALIDATED');
     assert.equal(getPlaceCalls(), 0);
+    const headers = { Authorization: 'Bearer ' + capabilityToken };
+    const current = await fetch(base + '/api/v1/trade-intents/current', { headers });
+    assert.equal((await current.json()).intent.intentId, intent.intentId);
+    const refreshed = await fetch(base + '/api/v1/trade-intents/' + intent.intentId + '/preview', {
+      method: 'POST', headers,
+    });
+    assert.equal(refreshed.status, 201);
+    const nextPreview = await refreshed.json();
+    assert.notEqual(nextPreview.previewId, preview.previewId);
+    assert.deepEqual(nextPreview.canonicalOrder, preview.canonicalOrder);
+    assert.equal(getPlaceCalls(), 0);
   }, { changeBookAfterPreview: true });
 });
 
-test('read-only G2 session cannot access trade endpoints and missing risk caps prevent draft creation', async () => {
+test('an order above the former custom notional cap passes when exchange and balance checks pass', async () => {
+  await withTradeServer(async ({ base, paired, companionToken }) => {
+    const capabilityToken = await grantCapability(base, paired.sessionToken, companionToken);
+    const intent = await configureAndCreateDraft(base, companionToken);
+    const edited = await fetch(base + '/api/v1/companion/trade-intents/' + intent.intentId, {
+      method: 'PATCH',
+      headers: { Origin: ORIGIN, Authorization: 'Bearer ' + companionToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: 'BTCUSDT', side: 'BUY', price: '50000.00', quantity: '0.00300' }),
+    });
+    assert.equal(edited.status, 200);
+    const response = await fetch(base + '/api/v1/trade-intents/' + intent.intentId + '/preview', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + capabilityToken },
+    });
+    assert.equal(response.status, 201);
+    const preview = await response.json();
+    assert.equal(preview.riskSnapshot.notional, '150');
+    assert.equal(Object.hasOwn(preview.riskSnapshot, 'maxOrderNotional'), false);
+  });
+});
+
+test('read-only G2 session cannot access trade endpoints and missing spread protection prevents draft creation', async () => {
   await withTradeServer(async ({ base, paired, companionToken }) => {
     const denied = await fetch(base + '/api/v1/orders', {
       headers: { Authorization: 'Bearer ' + paired.sessionToken },
     });
     assert.equal(denied.status, 401);
 
-    const noCaps = await fetch(base + '/api/v1/companion/trade-intents', {
+    const withoutSpreadProtection = await fetch(base + '/api/v1/companion/trade-intents', {
       method: 'POST',
       headers: {
         Origin: ORIGIN,
@@ -361,8 +446,8 @@ test('read-only G2 session cannot access trade endpoints and missing risk caps p
       },
       body: JSON.stringify({ side: 'BUY', price: '50000.00', quantity: '0.00100' }),
     });
-    assert.equal(noCaps.status, 409);
-    assert.equal((await noCaps.json()).error, 'TRADE_RISK_LIMITS_NOT_CONFIGURED');
+    assert.equal(withoutSpreadProtection.status, 409);
+    assert.equal((await withoutSpreadProtection.json()).error, 'TRADE_RISK_LIMITS_NOT_CONFIGURED');
   });
 });
 

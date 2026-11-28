@@ -13,6 +13,7 @@ import {
 import { buildScreenPage, SCREEN_ORDER } from './screens.js';
 import { evaluateForegroundAlerts } from './alerts.js';
 import { resolveEvenHubEvent } from './event-routing.js';
+import { tradePreviewExpired } from './input-routing.js';
 
 const configuredApiBase = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8787' : '');
 if (!configuredApiBase) throw new Error('G2_API_BASE_URL_REQUIRED_FOR_PRODUCTION_BUILD');
@@ -166,6 +167,7 @@ function currentViewState() {
     ...viewState,
     alertStates,
     alertBanner: Date.now() < alertBannerExpiresAt ? alertBanner : null,
+    signals: signalState,
     trade: tradeState,
     hideSparkline: sparklineFailed || !Array.isArray(context?.market?.sparkline) ||
       context.market.sparkline.length === 0,
@@ -179,6 +181,7 @@ function sparklineSignature(samples) {
 
 async function renderCurrentScreen() {
   if (!context || !isForeground) return;
+  expireTradePreview();
   if (renderBusy) {
     renderPending = true;
     return;
@@ -391,6 +394,14 @@ async function refreshTradeState() {
         preview,
         message: 'REVIEW EVERY FIELD · TESTNET ONLY',
       };
+      const expiry = Date.parse(preview.expiresAt);
+      if (Number.isFinite(expiry)) {
+        setTimeout(() => {
+          if (tradeState.preview === preview && expireTradePreview() && activeScreen === 'TRADE') {
+            void renderCurrentScreen();
+          }
+        }, Math.max(0, expiry - Date.now()) + 1);
+      }
       await renderCurrentScreen();
       return;
     }
@@ -431,7 +442,21 @@ function newTradeIdempotencyKey() {
   return 'g2-' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function expireTradePreview() {
+  if (tradeState.status !== 'PREVIEW_READY' || !tradePreviewExpired(tradeState.preview)) return false;
+  tradeState = {
+    status: 'INVALIDATED',
+    intent: tradeState.intent,
+    message: 'PREVIEW EXPIRED · NO ORDER WAS SENT',
+  };
+  return true;
+}
+
 async function confirmTradePreview() {
+  if (expireTradePreview()) {
+    await renderCurrentScreen();
+    return;
+  }
   if (!tradeCapabilityToken || tradeState.status !== 'PREVIEW_READY' || !tradeState.preview) return;
   if (!pendingTradeConfirmation) {
     pendingTradeConfirmation = {
@@ -468,17 +493,19 @@ async function sendTradeConfirmation() {
       order,
       message: uncertain
         ? 'PROVIDER STATE UNKNOWN · TAP TO RECONCILE'
-        : 'BINANCE TESTNET RECEIPT · ' + order.status,
+        : order.providerOrderId ? 'BINANCE TESTNET RECEIPT · ' + order.status : 'ORDER ' + order.status,
     };
     await renderCurrentScreen();
+    if (order?.providerOrderId) void refreshContext({ manual: true });
   } catch (error) {
     if (error.status === 401 || error.status === 403) {
       tradeCapabilityToken = null;
       pendingTradeConfirmation = null;
       tradeState = { status: 'NEEDS_ACCESS', message: 'TRADE ACCESS REVOKED · REAUTHORIZE ON PHONE' };
-    } else if (error.status === 409 && error.message === 'TRADE_PREVIEW_INVALIDATED') {
+    } else if (error.status === 409 && ['TRADE_PREVIEW_INVALIDATED', 'TRADE_PREVIEW_EXPIRED',
+      'TRADE_PREVIEW_ALREADY_USED'].includes(error.message)) {
       pendingTradeConfirmation = null;
-      tradeState = { status: 'INVALIDATED', message: 'MARKET OR ACCOUNT CHANGED · CREATE A NEW DRAFT' };
+      tradeState = { status: 'INVALIDATED', message: 'PREVIEW CHANGED OR EXPIRED' };
     } else {
       tradeState = {
         ...tradeState,
@@ -513,12 +540,15 @@ async function reconcileTradeOrder() {
     tradeState = { ...tradeState, status: 'SUBMISSION_UNKNOWN', message: 'RECONCILIATION UNAVAILABLE · NO RESUBMISSION' };
   }
   await renderCurrentScreen();
+  if (tradeState.order?.providerOrderId && tradeState.status === 'ORDER_RESULT') {
+    void refreshContext({ manual: true });
+  }
 }
 
 async function cancelTradeOrder() {
   const orderId = tradeState.order?.orderId;
   if (!tradeCapabilityToken || !orderId) return;
-  tradeState = { ...tradeState, message: 'REQUESTING BINANCE TESTNET CANCELLATION' };
+  tradeState = { ...tradeState, status: 'CANCELING', message: 'REQUESTING BINANCE TESTNET CANCELLATION' };
   await renderCurrentScreen();
   try {
     const result = await request('/api/v1/orders/' + orderId + '/cancel', {
@@ -536,6 +566,9 @@ async function cancelTradeOrder() {
     tradeState = { ...tradeState, status: 'SUBMISSION_UNKNOWN', message: 'CANCEL STATUS UNKNOWN · RECONCILE WITH BINANCE' };
   }
   await renderCurrentScreen();
+  if (tradeState.order?.providerOrderId && tradeState.status === 'ORDER_RESULT') {
+    void refreshContext({ manual: true });
+  }
 }
 
 async function handleTradeCapture(action) {

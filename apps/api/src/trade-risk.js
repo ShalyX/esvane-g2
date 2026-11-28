@@ -146,7 +146,6 @@ export function validateLimitOrder({
   }
   if (!tradeSettings || !Number.isInteger(tradeSettings.maxSpreadBps) ||
       tradeSettings.maxSpreadBps < 1 || tradeSettings.maxSpreadBps > 10000 ||
-      !parseDecimal(tradeSettings.maxOrderNotional, { positive: true }) ||
       tradeSettings.quoteAsset !== symbolInfo?.quoteAsset ||
       tradeSettings.symbol !== intent?.symbol) {
     errors.push('TRADE_RISK_LIMITS_NOT_CONFIGURED');
@@ -237,7 +236,6 @@ export function validateLimitOrder({
     if (activeLimit(notionalFilter.minNotional) && compareDecimal(notional, notionalFilter.minNotional) < 0) errors.push('NOTIONAL_BELOW_EXCHANGE_MINIMUM');
     if (activeLimit(notionalFilter.maxNotional) && compareDecimal(notional, notionalFilter.maxNotional) > 0) errors.push('NOTIONAL_ABOVE_EXCHANGE_MAXIMUM');
   }
-  if (compareDecimal(notional, tradeSettings.maxOrderNotional) > 0) errors.push('USER_NOTIONAL_CAP_EXCEEDED');
 
   const spreadBps = spreadBasisPoints(bookTicker.bidPrice, bookTicker.askPrice);
   if (spreadBps === null) errors.push('SPREAD_UNAVAILABLE');
@@ -272,7 +270,6 @@ export function validateLimitOrder({
       askPrice: bookTicker.askPrice,
       spreadBps,
       maxSpreadBps: tradeSettings.maxSpreadBps,
-      maxOrderNotional: tradeSettings.maxOrderNotional,
       balanceAsset,
       freeBalance: balance?.free ?? null,
       quoteAsOf,

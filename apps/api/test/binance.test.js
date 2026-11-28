@@ -152,10 +152,16 @@ test('Spot Testnet order submit, lookup and cancel use only the exact signed LIM
   assert.equal(placed.status, 'NEW');
   const queried = await client.getOrder('BTCUSDT', 'ESV0123456789abcdef0123456789abcd', API_KEY, API_SECRET);
   assert.equal(queried.orderId, 1001);
-  const canceled = await client.cancelOrder('BTCUSDT', 'ESV0123456789abcdef0123456789abcd', API_KEY, API_SECRET);
+  const canceled = await client.cancelOrder('BTCUSDT', 'ESV0123456789abcdef0123456789abcd', API_KEY, API_SECRET, '1001');
   assert.equal(canceled.status, 'CANCELED');
+  await client.getOrder('BTCUSDT', 'ESV0123456789abcdef0123456789abcd', API_KEY, API_SECRET, '1001');
 
-  assert.deepEqual(calls.map((call) => call.init.method), ['POST', 'GET', 'DELETE']);
+  assert.deepEqual(calls.map((call) => call.init.method), ['POST', 'GET', 'DELETE', 'GET']);
+  assert.equal(calls[1].url.searchParams.get('origClientOrderId'), 'ESV0123456789abcdef0123456789abcd');
+  for (const params of [new URLSearchParams(calls[2].init.body), calls[3].url.searchParams]) {
+    assert.equal(params.get('orderId'), '1001');
+    assert.equal(params.has('origClientOrderId'), false);
+  }
   for (const call of calls) {
     assert.equal(call.url.origin, 'https://testnet.binance.vision');
     assert.equal(call.url.pathname, '/api/v3/order');

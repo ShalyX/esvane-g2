@@ -86,9 +86,13 @@ function quantity(value) {
   return typeof value === 'string' ? value : '--';
 }
 
-function balanceLine(balance) {
+function compactDecimal(value) {
+  return quantity(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+}
+
+function balanceLine(balance, format = quantity) {
   if (!balance) return 'ACCOUNT DATA UNAVAILABLE';
-  return balance.asset + ' FREE ' + quantity(balance.free) + ' LOCKED ' + quantity(balance.locked);
+  return balance.asset + ' FREE ' + format(balance.free) + ' LOCKED ' + format(balance.locked);
 }
 
 function activityCount(context) {
@@ -116,12 +120,15 @@ function signalStatus(signal) {
 }
 
 function signalSummaryLine(signal, index) {
+  const status = signal.isSponsored ? 'SPONSORED'
+    : signal.status === 'READY_FOR_ORDER_DRAFT' ? 'DRAFT READY' : signalStatus(signal);
   return (index + 1) + ' ' + (signal.symbol || 'UNPARSED') + ' ' +
     (signal.side || '--') + ' ' + (signal.entryPrice || '--') + ' ' +
-    signalStatus(signal).slice(0, 18);
+    status.slice(0, 13);
 }
 
 function signalExcerpt(signal, max = 110) {
+  if (signal?.sourceViewRequired) return 'OPEN CHANNEL IN PHONE COMPANION';
   const value = typeof signal?.excerpt === 'string' ? signal.excerpt : '';
   if (!value) return 'NO SOURCE EXCERPT RETAINED';
   return value.length > max ? value.slice(0, max - 1) + '…' : value;
@@ -199,35 +206,39 @@ export function buildScreenPage(screen, context, viewState = {}) {
   const sparkline = market?.sparkline || [];
 
   if (screen === 'SESSION') {
-    addText(textObject, 1, 'header', 12, 6, 552, 24, symbolHeader(screen, context, index), 4);
-    addText(textObject, 2, 'price', 12, 31, 320, 38, market?.lastPrice || '--', 4);
-    addText(textObject, 3, 'change', 12, 68, 320, 20, percent(market?.change24hPercent) + ' 24H', 3);
+    addText(textObject, 1, 'header', 12, 2, 552, 28, symbolHeader(screen, context, index), 4);
+    addText(textObject, 2, 'price', 12, 30, 320, 29, compactDecimal(market?.lastPrice), 4);
+    const change = market?.change24hPercent;
+    addText(textObject, 3, 'change', 12, 59, 320, 29,
+      percent(typeof change === 'string' ? compactDecimal(change) : null) + ' 24H', 3);
     if (viewState.hideSparkline !== true) imageObject.push(new ImageContainerProperty({
       xPosition: 354, yPosition: 34, width: 210, height: 52,
       containerID: 9, containerName: 'sparkline',
     }));
-    addText(textObject, 4, 'quotes', 12, 93, 552, 46,
-      'BID ' + (market?.bid?.price || '--') + '  ASK ' + (market?.ask?.price || '--') +
-      '\nSPREAD ' + (market?.spread || '--') + ' / ' + (market?.spreadPercent || '--') + '%', 3);
-    addText(textObject, 5, 'balances', 12, 143, 552, 48,
-      balanceLine(account?.base) + '\n' + balanceLine(account?.quote), 3);
-    addText(textObject, 6, 'activity', 12, 192, 552, 20, activityCount(context), 4);
-    addText(textObject, 7, 'pnl', 12, 213, 552, 18, 'PNL N/A - BASIS INCOMPLETE', 1);
-    addText(textObject, 8, 'footer', 12, 232, 552, 46,
+    addText(textObject, 4, 'quotes', 12, 88, 552, 50,
+      'BID ' + compactDecimal(market?.bid?.price) + '  ASK ' + compactDecimal(market?.ask?.price) +
+      '\nSPREAD ' + compactDecimal(market?.spread) + ' / ' + compactDecimal(market?.spreadPercent) + '%', 3);
+    addText(textObject, 5, 'balances', 12, 138, 552, 50,
+      balanceLine(account?.base, compactDecimal) + '\n' + balanceLine(account?.quote, compactDecimal), 3);
+    addText(textObject, 6, 'activity', 12, 188, 552, 24, activityCount(context), 4);
+    addText(textObject, 7, 'pnl', 12, 212, 552, 24, 'PNL N/A - BASIS INCOMPLETE', 1);
+    addText(textObject, 8, 'footer', 12, 236, 552, 52,
       (viewState.alertBanner
         ? viewState.alertBanner + '\n' + freshness(context)
-        : freshness(context) + '\nTAP NEXT | DOUBLE-TAP REFRESH | MENU VIEWS'), 3, true);
+        : freshness(context) + '\nTAP NEXT | DOUBLE-TAP EXIT | MENU VIEWS'), 3, true);
   } else if (screen === 'MARKET') {
-    addText(textObject, 1, 'header', 12, 6, 552, 24, symbolHeader(screen, context, index), 4);
-    addText(textObject, 2, 'price', 12, 31, 320, 38, market?.lastPrice || '--', 4);
-    addText(textObject, 3, 'change', 12, 68, 320, 20, percent(market?.change24hPercent) + ' 24H', 3);
+    addText(textObject, 1, 'header', 12, 2, 552, 28, symbolHeader(screen, context, index), 4);
+    addText(textObject, 2, 'price', 12, 30, 320, 29, compactDecimal(market?.lastPrice), 4);
+    const change = market?.change24hPercent;
+    addText(textObject, 3, 'change', 12, 59, 320, 29,
+      percent(typeof change === 'string' ? compactDecimal(change) : null) + ' 24H', 3);
     if (viewState.hideSparkline !== true) imageObject.push(new ImageContainerProperty({
       xPosition: 354, yPosition: 34, width: 210, height: 52,
       containerID: 9, containerName: 'sparkline',
     }));
-    addText(textObject, 4, 'quotes', 12, 92, 552, 44,
-      'BID ' + (market?.bid?.price || '--') + '  ASK ' + (market?.ask?.price || '--') +
-      '\nSPREAD ' + (market?.spread || '--') + ' / ' + (market?.spreadPercent || '--') + '%', 3);
+    addText(textObject, 4, 'quotes', 12, 88, 552, 51,
+      'BID ' + compactDecimal(market?.bid?.price) + '  ASK ' + compactDecimal(market?.ask?.price) +
+      '\nSPREAD ' + compactDecimal(market?.spread) + ' / ' + compactDecimal(market?.spreadPercent) + '%', 3);
     const asks = market?.depth?.asks || [];
     const bids = market?.depth?.bids || [];
     const depthCount = Math.max(asks.length, bids.length);
@@ -236,9 +247,9 @@ export function buildScreenPage(screen, context, viewState = {}) {
       'ASK ' + level.price + ' x ' + level.quantity);
     const bidRows = bids.slice(depthOffset, depthOffset + 3).map((level) =>
       'BID ' + level.price + ' x ' + level.quantity);
-    addText(textObject, 5, 'asks', 12, 138, 270, 78,
+    addText(textObject, 5, 'asks', 12, 139, 270, 81,
       askRows.length ? askRows.join('\n') : 'ASK BOOK OFFLINE', 3, true);
-    addText(textObject, 6, 'bids', 294, 138, 270, 78,
+    addText(textObject, 6, 'bids', 294, 139, 270, 81,
       bidRows.length ? bidRows.join('\n') : 'BID BOOK OFFLINE', 3);
     addText(textObject, 7, 'footer', 12, 220, 552, 58,
       freshness(context) + '\nSCROLL LEVELS | TAP NEXT VIEW', 3);
@@ -252,8 +263,12 @@ export function buildScreenPage(screen, context, viewState = {}) {
     addText(textObject, 4, 'holdings-header', 12, 93, 552, 22,
       'OTHER SPOT ASSETS ' + otherBalances.length + ' | FREE / LOCKED', 3);
     const offset = Math.max(0, Math.min(viewState.accountOffset || 0, Math.max(0, otherBalances.length - 3)));
-    const rows = otherBalances.slice(offset, offset + 3).map((balance) =>
-      balance.asset + ' FREE ' + balance.free + ' LOCKED ' + balance.locked);
+    const rows = otherBalances.slice(offset, offset + 3).map((balance) => {
+      const asset = typeof balance.asset === 'string' ? balance.asset : '';
+      const validAssetCode = /^[A-Z0-9]{1,20}$/.test(asset) && /[A-Z]/.test(asset);
+      const assetLabel = validAssetCode ? (balance.displayAsset || asset) : 'UNKNOWN ASSET';
+      return assetLabel + ' FREE ' + balance.free + ' LOCKED ' + balance.locked;
+    });
     addText(textObject, 5, 'holdings', 12, 118, 552, 70,
       rows.length ? rows.join('\n') : account?.balances === null ? 'ACCOUNT DATA OFFLINE' : 'NO OTHER NON-ZERO HOLDINGS', 3, true);
     addText(textObject, 6, 'pnl', 12, 192, 552, 18, 'PNL N/A - BASIS INCOMPLETE', 1);
@@ -303,13 +318,13 @@ export function buildScreenPage(screen, context, viewState = {}) {
         'BOT API + PERSONAL ACCOUNT\nEXPLICIT SOURCE SELECTION ONLY', 2);
     } else {
       const rows = signals.slice(0, 3).map(signalSummaryLine);
-      addText(textObject, 3, 'signal-list', 12, 68, 552, 94, rows.join('\\n'), 4, true);
+      addText(textObject, 3, 'signal-list', 12, 68, 552, 94, rows.join('\n'), 4);
       const latest = signals[0];
       addText(textObject, 4, 'signal-source', 12, 166, 552, 24,
         String(latest.sourceName || 'TELEGRAM SOURCE').slice(0, 46) + ' · ' + signalAge(latest), 3);
       addText(textObject, 5, 'signal-excerpt', 12, 192, 552, 40, signalExcerpt(latest, 90), 2);
     }
-    addText(textObject, 6, 'footer', 12, 232, 552, 46,
+    addText(textObject, 6, 'footer', 12, 229, 552, 56,
       freshness(context) + '\nOPEN DETAIL · EDIT/CREATE DRAFT IN PHONE', 3, true);
   } else if (screen === 'SIGNAL_DETAIL') {
     const signalState = viewState.signals || {};
@@ -319,20 +334,20 @@ export function buildScreenPage(screen, context, viewState = {}) {
     addText(textObject, 1, 'header', 12, 6, 552, 24, symbolHeader(screen, context, index), 4);
     if (!signal) {
       addText(textObject, 2, 'signal-empty', 12, 60, 552, 110,
-        'NO SIGNAL DETAIL AVAILABLE\\nCONNECT AND SELECT TELEGRAM SOURCES IN THE PHONE COMPANION', 3);
-      addText(textObject, 3, 'footer', 12, 229, 552, 49, freshness(context) + '\nSCROLL TO REVIEW SIGNALS', 3, true);
+        'NO SIGNAL DETAIL AVAILABLE\nCONNECT AND SELECT TELEGRAM SOURCES IN THE PHONE COMPANION', 3);
+      addText(textObject, 3, 'footer', 12, 229, 552, 56, freshness(context) + '\nSCROLL TO REVIEW SIGNALS', 3, true);
     } else {
       addText(textObject, 2, 'signal-status', 12, 34, 552, 22,
         signalStatus(signal) + ' · ' + signalAge(signal) + ' · ' + (offset + 1) + '/' + signals.length, 4);
       addText(textObject, 3, 'signal-source', 12, 58, 552, 22,
         String(signal.sourceName || 'TELEGRAM SOURCE').slice(0, 48) + ' · ' + signal.connectorType, 3);
-      addText(textObject, 4, 'signal-order', 12, 84, 552, 42,
+      addText(textObject, 4, 'signal-order', 12, 84, 552, 52,
         (signal.symbol || 'PAIR UNRESOLVED') + ' ' + (signal.side || 'SIDE UNRESOLVED') +
-        '\\nENTRY ' + (signal.entryPrice || '--') + ' · STOP ' + (signal.stopPrice || '--'), 4);
-      addText(textObject, 5, 'signal-targets', 12, 130, 552, 38,
+        '\nENTRY ' + (signal.entryPrice || '--') + ' · STOP ' + (signal.stopPrice || '--'), 4);
+      addText(textObject, 5, 'signal-targets', 12, 136, 552, 35,
         'TARGETS ' + ((signal.targets || []).join(', ') || '--') + ' · TF ' + (signal.timeframe || '--'), 3);
       addText(textObject, 6, 'signal-excerpt', 12, 172, 552, 48, signalExcerpt(signal, 130), 2);
-      addText(textObject, 7, 'footer', 12, 229, 552, 49,
+      addText(textObject, 7, 'footer', 12, 229, 552, 56,
         freshness(context) + '\nREVIEW/EDIT IN PHONE · SCROLL SIGNALS', 3, true);
     }
   } else if (screen === 'TRADE') {
@@ -341,32 +356,38 @@ export function buildScreenPage(screen, context, viewState = {}) {
     const order = preview?.canonicalOrder || trade.order || trade.intent || null;
     const marketSnapshot = preview?.marketSnapshot || null;
     const risk = preview?.riskSnapshot || null;
+    const sourceName = trade.intent?.source?.name?.replace(/\s+/g, ' ').trim().slice(0, 32);
+    const provenance = trade.intent?.origin === 'TELEGRAM'
+      ? '\nTELEGRAM · ' + (sourceName || 'SOURCE UNAVAILABLE') : '';
     const orderLabel = order
       ? order.side + ' ' + order.symbol + ' LIMIT GTC'
       : 'NO ORDER DRAFT';
     const parameterLine = trade.code
       ? 'PHONE APPROVAL CODE  ' + trade.code
       : order
-        ? 'PRICE ' + order.price + '  QTY ' + order.quantity +
+        ? 'PRICE ' + order.price + '  QTY ' + (order.quantity || order.originalQuantity) +
           (risk?.notional ? '\nNOTIONAL ' + risk.notional + ' ' + (risk.quoteAsset || marketSnapshot?.quoteAsset || '') : '')
         : (trade.message || 'PREPARE A LIMIT ORDER IN THE PHONE COMPANION');
     const marketLine = marketSnapshot
       ? 'BID ' + marketSnapshot.bidPrice + '  ASK ' + marketSnapshot.askPrice +
         '\nSPREAD ' + marketSnapshot.spreadBps + 'bp / MAX ' + risk?.maxSpreadBps + 'bp'
       : trade.order
-        ? 'PROVIDER ORDER ' + (trade.order.providerOrderId || '--') + '  ' + trade.order.status
+        ? trade.order.providerOrderId
+          ? 'PROVIDER ORDER ' + trade.order.providerOrderId + '  ' + trade.order.status
+          : 'ORDER STATUS ' + trade.order.status
         : 'MARKET AND RISK CHECKS RUN ON THE SERVER';
     const balanceLine = marketSnapshot
-      ? 'FREE ' + marketSnapshot.freeBalance + ' ' + marketSnapshot.balanceAsset +
-        '  CAP ' + risk?.maxOrderNotional + ' ' + risk?.quoteAsset
+      ? 'FREE ' + marketSnapshot.freeBalance + ' ' + marketSnapshot.balanceAsset
       : trade.order
         ? 'FILLED ' + trade.order.executedQuantity + ' / ' + trade.order.originalQuantity
         : 'SPOT TESTNET ONLY · NO LIVE-MONEY ACCESS';
-    addText(textObject, 1, 'header', 12, 6, 552, 24, symbolHeader(screen, context, index), 4);
-    addText(textObject, 2, 'trade-order', 12, 35, 552, 28, orderLabel, 4);
-    addText(textObject, 3, 'trade-parameters', 12, 66, 552, 48, parameterLine, 4);
-    addText(textObject, 4, 'trade-market', 12, 117, 552, 46, marketLine, 3);
-    addText(textObject, 5, 'trade-balance', 12, 166, 552, 38, balanceLine, 3);
+    const header = symbolHeader(screen, context, index);
+    addText(textObject, 1, 'header', 12, 6, 552, 24,
+      context?.fixture ? header.replace('SPOT TESTNET', 'FIXTURE') : header, 4);
+    addText(textObject, 2, 'trade-order', 12, 31, 552, 51, orderLabel + provenance, 4);
+    addText(textObject, 3, 'trade-parameters', 12, 82, 552, 51, parameterLine, 4);
+    addText(textObject, 4, 'trade-market', 12, 133, 552, 51, marketLine, 3);
+    addText(textObject, 5, 'trade-balance', 12, 184, 552, 48, balanceLine, 3);
 
     let captureName = 'trade-action';
     let captureText = 'TAP TO REFRESH TRADE STATE';
@@ -386,7 +407,11 @@ export function buildScreenPage(screen, context, viewState = {}) {
       ['NEW', 'PARTIALLY_FILLED', 'ACCEPTED'].includes(trade.order.status)) {
       captureName = 'trade-cancel';
       captureText = 'TAP TO REQUEST ORDER CANCEL';
-    } else if (trade.status === 'BLOCKED' || trade.status === 'INVALIDATED') {
+    } else if (trade.status === 'CANCELING') {
+      captureText = 'WAIT FOR BINANCE RESPONSE';
+    } else if (trade.status === 'INVALIDATED') {
+      captureText = 'TAP TO REFRESH SAME DRAFT';
+    } else if (trade.status === 'BLOCKED') {
       captureName = 'trade-action';
       captureText = 'PREVIEW BLOCKED · EDIT ON PHONE';
     } else if (trade.status === 'NO_DRAFT') {
@@ -397,8 +422,8 @@ export function buildScreenPage(screen, context, viewState = {}) {
       ? Math.max(0, Math.floor((Date.now() - marketSnapshot.quoteAsOf) / 1000)) + 's'
       : '--';
     const footer = (trade.message || trade.status || 'TRADE CONTROL READY') +
-      '\nQUOTE AGE ' + quoteAge + ' · ' + captureText;
-    addText(textObject, 6, captureName, 12, 210, 552, 68, footer, 4, true);
+      '\n' + (marketSnapshot ? 'QUOTE AGE ' + quoteAge + ' · ' : '') + captureText;
+    addText(textObject, 6, captureName, 12, 232, 552, 56, footer, 4, true);
   } else {
     addText(textObject, 1, 'header', 12, 6, 552, 24, 'ESVANE | SESSION', 4);
     addText(textObject, 2, 'message', 12, 40, 552, 170, 'SESSION CONTEXT UNAVAILABLE', 3);

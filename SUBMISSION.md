@@ -1,0 +1,75 @@
+# Esvane Ã¢â‚¬â€ Submission Sheet
+
+## One-line pitch
+
+Esvane turns Even Realities G2 into a focused Binance Spot Testnet session companion: see market and account context, review source-linked Telegram signals, validate a draft, then explicitly confirm the exact action on G2.
+
+## Track
+
+**Primary:** Exchanges & Stocks
+**Primary integration:** Binance Spot Testnet
+**Special prize:** Best Telegram Integration
+
+## Problem
+
+Trading context is fragmented across market prices, balances, open orders, fills, alerts and incoming signal sources. That fragmentation forces constant screen switching and makes it easy to act without seeing the full session state.
+
+## Target user
+
+An active trader who wants the important state of a Binance Spot session available at a glance, while keeping precise setup and deliberate action control in the companion.
+
+## How it works
+
+1. Esvane reads selected Binance Spot Testnet market/account context.
+2. Telegram signals arrive through the linked `@esvane_bot` private inbox or selected bot-visible sources and retain provenance.
+3. The companion lets the user review/edit a LIMIT GTC draft and configure maximum spread protection.
+4. The backend validates fresh Binance state, exchange filters and available balance.
+5. G2 shows an immutable exact preview.
+6. Only explicit G2 confirmation can submit the Testnet order.
+7. The provider-confirmed result is reconciled back into the session.
+
+## Judge links
+
+- Product: https://esvane.vercel.app/
+- No-login demo: https://esvane.vercel.app/demo
+- Repository: **TO BE INSERTED AFTER PUBLICATION**
+- Demo video: **TO BE INSERTED AFTER PUBLICATION**
+
+## Judge path
+
+Open the no-login demo and move through:
+
+**Overview Ã¢â€ â€™ Trading Ã¢â€ â€™ Telegram Ã¢â€ â€™ G2 Device Ã¢â€ â€™ Sessions Ã¢â€ â€™ Alerts Ã¢â€ â€™ Security**
+
+The demo reuses the production companion UI and live public Binance Spot Testnet chart feed. Account-bound data is explicitly marked sample data; all mutations are disabled.
+
+## Why G2 matters
+
+Esvane is not a phone dashboard squeezed onto glasses. The G2 application reduces the session into eight short monochrome views and makes the final confirmation a deliberate, state-gated wearable interaction.
+
+## Read + act proof
+
+- Reads real Binance Spot Testnet market/account state in authenticated production.
+- Reads real linked Telegram Bot API messages.
+- Real Telegram Desktop Ã¢â€ â€™ production webhook Ã¢â€ â€™ Esvane parsing E2E passed.
+- Separate G2 simulator/provider rehearsals verified an explicit user-confirmed Spot Testnet order lifecycle.
+- Testnet virtual funds only.
+
+## Safety
+
+No live money; no custody; no withdrawals/transfers; no autonomous or signal-triggered execution. Exchange secrets remain server-side. Trade access is separate and revocable. Drafts fail closed without configured spread protection, fresh provider state and a valid G2 confirmation.
+
+## Final release gate
+
+- API: 118/118
+- Companion: 5/5
+- G2: 43/43
+- Combined: 166/166
+- Production builds: PASS
+- Public Demo E2E: PASS
+- Real Telegram production E2E: PASS
+- G2 package: Esvane 0.2.0, SDK 0.0.16, min app 2.2.10
+
+## Build-window disclosure
+
+Pre-window work was limited to concept/track validation, a standalone Binance Spot Testnet feasibility probe and an Even Hub SDK/simulator smoke test. The submitted Esvane product implementation was built during the hackathon period.

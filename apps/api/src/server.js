@@ -200,18 +200,36 @@ function authorizeSetupAccess(req, config) {
   return constantTimeHexEqual(sha256(supplied), sha256(config.setupAccessKey));
 }
 
-async function serveCompanion(pathname, res) {
+async function serveCompanion(pathname, res, config) {
   const files = {
-    '/setup': ['index.html', 'text/html; charset=utf-8'],
-    '/setup/': ['index.html', 'text/html; charset=utf-8'],
-    '/setup.js': ['setup.js', 'text/javascript; charset=utf-8'],
-    '/setup.css': ['setup.css', 'text/css; charset=utf-8'],
+    '/setup': ['setup.html', 'index.html', 'text/html; charset=utf-8'],
+    '/setup/': ['setup.html', 'index.html', 'text/html; charset=utf-8'],
+    '/setup.js': ['setup.js', 'setup.js', 'text/javascript; charset=utf-8'],
+    '/setup.css': ['setup.css', 'setup.css', 'text/css; charset=utf-8'],
+    '/app-shell.js': ['app-shell.js', 'app-shell.js', 'text/javascript; charset=utf-8'],
+    '/assets/g2-product.png': ['assets/g2-product.png', 'assets/g2-product.png', 'image/png'],
+    '/assets/favicon.svg': ['assets/favicon.svg', 'assets/favicon.svg', 'image/svg+xml'],
   };
   const entry = files[pathname];
   if (!entry) return false;
-  const file = await fs.readFile(path.join(companionRoot, entry[0]));
-  res.setHeader('Content-Type', entry[1]);
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  const [distFile, sourceFile, contentType] = entry;
+  let file;
+  try {
+    file = await fs.readFile(path.join(companionRoot, 'dist', distFile));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    if (distFile === 'setup.js') throw new HttpError(503, 'COMPANION_BUILD_REQUIRED');
+    file = await fs.readFile(path.join(companionRoot, sourceFile));
+  }
+  res.setHeader('Content-Type', contentType);
+  const authOrigin = config.auth0IssuerBaseUrl ? new URL(config.auth0IssuerBaseUrl).origin : null;
+  res.setHeader('Content-Security-Policy', [
+    "default-src 'self'", "script-src 'self'", "style-src 'self'",
+    "connect-src 'self'" + (authOrigin ? ' ' + authOrigin : ''),
+    'frame-src ' + (authOrigin || "'none'"), "worker-src 'self' blob:",
+    "img-src 'self' data:", "media-src 'self' data:", "object-src 'none'", "base-uri 'none'",
+    "form-action 'none'", "frame-ancestors 'none'",
+  ].join('; '));
   res.writeHead(200, { 'Content-Length': file.length });
   res.end(file);
   return true;
@@ -258,7 +276,7 @@ export function createApiServer({ config, store, binance, authenticator = null, 
           config.nodeEnv === 'production' && !isSecureRequest(req, config)) {
         throw new HttpError(400, 'HTTPS_REQUIRED');
       }
-      if (req.method === 'GET' && await serveCompanion(pathname, res)) return;
+      if (req.method === 'GET' && await serveCompanion(pathname, res, config)) return;
       if (await handleTelegramRoutes({
         req, res, pathname, config, telegram: telegramApp, telegramStore: telegramDataStore,
         store, limiter, readJson, sendJson, HttpError, bearerToken,
@@ -443,16 +461,22 @@ export function createApiServer({ config, store, binance, authenticator = null, 
         return;
       }
 
-      if (req.method === 'POST' && pathname === '/api/v1/pairing/approve') {
+      if (req.method === 'POST' && (pathname === '/api/v1/pairing/approve' ||
+          pathname === '/api/v1/companion/pairing/approve')) {
+        let companionSession;
+        if (pathname === '/api/v1/companion/pairing/approve') {
+          requireCompanionOrigin(req, config);
+          companionSession = requireCompanionSession(req, store, 'companion:settings:write');
+          if (!companionSession.ownerUserId) throw new HttpError(403, 'COMPANION_OWNER_REQUIRED');
+        }
         if (!limiter.allow('approve:' + remoteKey(req), 6, 5 * 60 * 1000)) {
           throw new HttpError(429, 'PAIRING_APPROVAL_RATE_LIMITED');
         }
         const body = await readJson(req, config.requestBodyLimitBytes);
-        const result = store.approvePairing({
-          setupToken: bearerToken(req),
-          pairingCode: body.pairingCode,
-          sessionTtlSeconds: config.sessionTtlSeconds,
-        });
+        const pairing = { pairingCode: body.pairingCode, sessionTtlSeconds: config.sessionTtlSeconds };
+        const result = companionSession
+          ? store.approveCompanionPairing({ ...pairing, companionSession, recoverDraft: body.recoverDraft === true })
+          : store.approvePairing({ ...pairing, setupToken: bearerToken(req) });
         if (!result.ok) {
           const status = result.reason === 'SETUP_SESSION_INVALID' ? 401 :
             result.reason === 'PAIRING_CODE_EXPIRED' ? 410 : 422;
@@ -524,6 +548,21 @@ export function createApiServer({ config, store, binance, authenticator = null, 
         const settings = store.getCompanionSettings(session.connectionId);
         if (!settings) throw new HttpError(401, 'COMPANION_CONNECTION_REVOKED');
         sendJson(res, 200, { ok: true, ...settings });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/v1/companion/session/context') {
+        const session = requireCompanionSession(req, store, 'companion:settings:read');
+        const settings = store.getCompanionSettings(session.connectionId);
+        if (!settings) throw new HttpError(401, 'COMPANION_CONNECTION_REVOKED');
+        const requestedSymbol = url.searchParams.get('symbol');
+        const symbol = requestedSymbol === null ? settings.selectedSymbol : requestedSymbol;
+        if (typeof symbol !== 'string' || !/^[A-Z0-9]{3,20}$/.test(symbol)) {
+          throw new HttpError(422, 'BINANCE_SYMBOL_INVALID');
+        }
+        if (symbol !== settings.selectedSymbol) throw new HttpError(409, 'SYMBOL_NOT_SELECTED');
+        const context = await sessionContext.getContext({ session, symbol });
+        sendJson(res, 200, { ok: true, selectedSymbol: settings.selectedSymbol, ...context });
         return;
       }
 
@@ -604,7 +643,6 @@ export function createApiServer({ config, store, binance, authenticator = null, 
           symbol: settings.selectedSymbol,
           quoteAsset: symbolInfo.quoteAsset,
           maxSpreadBps: body.maxSpreadBps,
-          maxOrderNotional: body.maxOrderNotional,
         });
         if (!saved) throw new HttpError(400, 'TRADE_RISK_LIMITS_INVALID');
         sendJson(res, 200, { ok: true, riskLimits: saved });
@@ -628,7 +666,9 @@ export function createApiServer({ config, store, binance, authenticator = null, 
         if (riskLimits.quoteAsset !== symbolInfo.quoteAsset) throw new HttpError(409, 'TRADE_RISK_LIMITS_MARKET_MISMATCH');
         const sourceSignalId = body.sourceSignalId == null ? null : body.sourceSignalId;
         if (sourceSignalId !== null && (typeof sourceSignalId !== 'string' ||
-            !telegramDataStore.getSignalForDraft(session.ownerUserId, sourceSignalId))) {
+            !telegramDataStore.getSignalForDraft(session.ownerUserId, sourceSignalId, {
+              includeMtproto: telegramApp.mtprotoPolicyBlocked === false,
+            }))) {
           throw new HttpError(409, 'TELEGRAM_SIGNAL_NOT_DRAFTABLE');
         }
         const draft = executionStore.createTradeIntent(session, {
@@ -776,6 +816,7 @@ export function createApiServer({ config, store, binance, authenticator = null, 
             result.reason === 'TRADE_CAPABILITY_INVALID' ? 401 : 409;
           throw new HttpError(status, result.reason || 'ORDER_CONFIRMATION_FAILED');
         }
+        if (!result.duplicate && result.order) sessionContext.invalidateTradingData(capability.connectionId);
         sendJson(res, 200, result);
         return;
       }
@@ -794,6 +835,7 @@ export function createApiServer({ config, store, binance, authenticator = null, 
         }
         const result = await executionService.cancel(capability, orderCancelMatch[1]);
         if (!result.ok) throw new HttpError(result.reason === 'ORDER_NOT_FOUND' ? 404 : 409, result.reason);
+        sessionContext.invalidateTradingData(capability.connectionId);
         sendJson(res, 200, result);
         return;
       }
@@ -803,6 +845,7 @@ export function createApiServer({ config, store, binance, authenticator = null, 
         const capability = requireTradeCapability(req, executionStore, 'trade:read');
         const result = await executionService.reconcile(capability, orderMatch[1]);
         if (!result.ok) throw new HttpError(404, result.reason);
+        if (result.order?.providerOrderId) sessionContext.invalidateTradingData(capability.connectionId);
         sendJson(res, 200, result);
         return;
       }

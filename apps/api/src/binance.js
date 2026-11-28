@@ -53,6 +53,9 @@ function safeBinanceCode(payload) {
 
 function mapBinanceError(status, payload, stage) {
   const code = safeBinanceCode(payload);
+  if (stage === 'trade' && (code === -1006 || code === -1007)) {
+    return new BinanceGatewayError('BINANCE_EXECUTION_UNKNOWN', 503);
+  }
   if (status === 418 || status === 429) return new BinanceGatewayError('BINANCE_RATE_LIMITED', 429);
   if (status >= 500) return new BinanceGatewayError('BINANCE_UNAVAILABLE', 503);
   if (code === -1121) return new BinanceGatewayError('BINANCE_SYMBOL_INVALID', 422);
@@ -256,26 +259,24 @@ export class BinanceSpotTestnetClient {
     });
   }
 
-  async getOrder(symbol, clientOrderId, apiKey, apiSecret) {
-    if (typeof symbol !== 'string' || !/^[A-Z0-9]{3,20}$/.test(symbol) ||
-        typeof clientOrderId !== 'string' || !/^[A-Za-z0-9_-]{1,36}$/.test(clientOrderId)) {
-      throw new BinanceGatewayError('BINANCE_ORDER_LOOKUP_INVALID', 422);
-    }
-    return this.request('/api/v3/order', {
-      method: 'GET',
-      params: this.signedParams([['symbol', symbol], ['origClientOrderId', clientOrderId]]),
-      apiKey, secret: apiSecret, signed: true, stage: 'trade',
-    });
+  async getOrder(symbol, clientOrderId, apiKey, apiSecret, providerOrderId = null) {
+    return this.requestOrderById('GET', symbol, clientOrderId, providerOrderId, apiKey, apiSecret);
   }
 
-  async cancelOrder(symbol, clientOrderId, apiKey, apiSecret) {
+  async cancelOrder(symbol, clientOrderId, apiKey, apiSecret, providerOrderId = null) {
+    return this.requestOrderById('DELETE', symbol, clientOrderId, providerOrderId, apiKey, apiSecret);
+  }
+
+  async requestOrderById(method, symbol, clientOrderId, providerOrderId, apiKey, apiSecret) {
+    const lookup = providerOrderId == null ? ['origClientOrderId', clientOrderId] : ['orderId', providerOrderId];
+    const validId = providerOrderId == null ? /^[A-Za-z0-9_-]{1,36}$/ : /^[1-9]\d{0,18}$/;
     if (typeof symbol !== 'string' || !/^[A-Z0-9]{3,20}$/.test(symbol) ||
-        typeof clientOrderId !== 'string' || !/^[A-Za-z0-9_-]{1,36}$/.test(clientOrderId)) {
+        typeof lookup[1] !== 'string' || !validId.test(lookup[1])) {
       throw new BinanceGatewayError('BINANCE_ORDER_LOOKUP_INVALID', 422);
     }
     return this.request('/api/v3/order', {
-      method: 'DELETE',
-      params: this.signedParams([['symbol', symbol], ['origClientOrderId', clientOrderId]]),
+      method,
+      params: this.signedParams([['symbol', symbol], lookup]),
       apiKey, secret: apiSecret, signed: true, stage: 'trade',
     });
   }

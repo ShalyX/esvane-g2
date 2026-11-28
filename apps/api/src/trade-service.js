@@ -2,6 +2,8 @@ import { BinanceGatewayError } from './binance.js';
 import { sha256 } from './crypto.js';
 import { validateLimitOrder } from './trade-risk.js';
 
+const TERMINAL_ORDER_STATES = new Set(['FILLED', 'CANCELED', 'EXPIRED', 'EXPIRED_IN_MATCH', 'REJECTED']);
+
 function snapshotMatches(preview, current) {
   const oldMarket = preview.marketSnapshot || {};
   const newMarket = current.marketSnapshot || {};
@@ -15,6 +17,7 @@ function snapshotMatches(preview, current) {
     oldAccount.freeBalance === newAccount.freeBalance &&
     preview.exchangeInfoHash === current.exchangeInfoHash &&
     oldRisk.maxSpreadBps === newRisk.maxSpreadBps &&
+    // Old previews carried the custom cap; the new snapshot omits it, forcing a fresh G2 review.
     oldRisk.maxOrderNotional === newRisk.maxOrderNotional &&
     oldRisk.spreadBps === newRisk.spreadBps &&
     oldRisk.notional === newRisk.notional &&
@@ -114,7 +117,6 @@ export class TradeExecutionService {
         notional: risk.snapshot.notional,
         spreadBps: risk.snapshot.spreadBps,
         maxSpreadBps: risk.snapshot.maxSpreadBps,
-        maxOrderNotional: risk.snapshot.maxOrderNotional,
         quoteAsset: risk.snapshot.quoteAsset,
         openOrdersHash,
         openOrderCount: risk.snapshot.openOrderCount,
@@ -215,9 +217,12 @@ export class TradeExecutionService {
           return { ok: true, order: this.tradeStore.markOrderUnknown(consumed.order.orderId, 'BINANCE_RESPONSE_INCOMPLETE') };
         }
         let order = this.tradeStore.updateOrderFromProvider(consumed.order.orderId, providerOrder);
+        if (!order) {
+          return { ok: true, order: this.tradeStore.markOrderUnknown(consumed.order.orderId, 'BINANCE_RESPONSE_INVALID') };
+        }
         try {
           const reconciled = await this.binance.getOrder(
-            order.symbol, order.clientOrderId, credentials.apiKey, credentials.apiSecret,
+            order.symbol, order.clientOrderId, credentials.apiKey, credentials.apiSecret, order.providerOrderId,
           );
           order = this.tradeStore.updateOrderFromProvider(order.orderId, reconciled) || order;
         } catch {
@@ -245,9 +250,12 @@ export class TradeExecutionService {
     try {
       try {
         const providerOrder = await this.binance.getOrder(
-          existing.symbol, existing.clientOrderId, credentials.apiKey, credentials.apiSecret,
+          existing.symbol, existing.clientOrderId, credentials.apiKey, credentials.apiSecret, existing.providerOrderId,
         );
-        return { ok: true, order: this.tradeStore.updateOrderFromProvider(orderId, providerOrder) };
+        const order = this.tradeStore.updateOrderFromProvider(orderId, providerOrder);
+        return order
+          ? { ok: true, order }
+          : { ok: true, order: existing, reconciliation: 'PENDING_PROVIDER_RESPONSE' };
       } catch {
         return { ok: true, order: existing, reconciliation: 'PENDING_PROVIDER_RESPONSE' };
       }
@@ -261,33 +269,45 @@ export class TradeExecutionService {
     if (!capability?.scopes?.includes('trade:cancel')) return { ok: false, reason: 'TRADE_SCOPE_REQUIRED' };
     const existing = this.tradeStore.getOwnedOrder(capability, orderId);
     if (!existing) return { ok: false, reason: 'ORDER_NOT_FOUND' };
-    if (['FILLED', 'CANCELED', 'EXPIRED', 'REJECTED'].includes(existing.status)) {
+    if (TERMINAL_ORDER_STATES.has(existing.status)) {
       return { ok: true, order: existing };
     }
     const credentials = this.store.getConnectionCredentials(capability.connectionId);
     if (!credentials) return { ok: false, reason: 'BINANCE_CONNECTION_UNAVAILABLE' };
     try {
-      this.tradeStore.markCancelRequested(orderId);
-      await this.binance.cancelOrder(
-        existing.symbol, existing.clientOrderId, credentials.apiKey, credentials.apiSecret,
-      );
+      const pending = this.tradeStore.markCancelRequested(orderId);
+      if (!pending) {
+        return { ok: true, order: this.tradeStore.getOwnedOrder(capability, orderId) };
+      }
+      let receipt = null;
+      let cancelError = null;
       try {
-        const reconciled = await this.binance.getOrder(
-          existing.symbol, existing.clientOrderId, credentials.apiKey, credentials.apiSecret,
+        const response = await this.binance.cancelOrder(
+          pending.symbol, pending.clientOrderId, credentials.apiKey, credentials.apiSecret, pending.providerOrderId,
         );
-        return { ok: true, order: this.tradeStore.updateOrderFromProvider(orderId, reconciled) };
+        if (TERMINAL_ORDER_STATES.has(response?.status)) {
+          receipt = this.tradeStore.updateOrderFromProvider(orderId, response);
+        }
       } catch (error) {
-        return { ok: true, order: this.tradeStore.markCancelUnknown(orderId, error.code || 'FINAL_RECONCILIATION_FAILED') };
+        cancelError = error;
       }
-    } catch (error) {
+
       try {
         const reconciled = await this.binance.getOrder(
-          existing.symbol, existing.clientOrderId, credentials.apiKey, credentials.apiSecret,
+          pending.symbol, pending.clientOrderId, credentials.apiKey, credentials.apiSecret,
+          receipt?.providerOrderId || pending.providerOrderId,
         );
-        return { ok: true, order: this.tradeStore.updateOrderFromProvider(orderId, reconciled) };
+        const definitivelyRejected = cancelError instanceof BinanceGatewayError && cancelError.status < 500;
+        if (TERMINAL_ORDER_STATES.has(reconciled?.status) || definitivelyRejected) {
+          const order = this.tradeStore.updateOrderFromProvider(orderId, reconciled, {
+            resolveRejectedCancel: definitivelyRejected,
+          });
+          if (order) return { ok: true, order };
+        }
       } catch {
-        return { ok: true, order: this.tradeStore.markCancelUnknown(orderId, error.code || 'CANCEL_OUTCOME_UNKNOWN') };
+        // A valid terminal cancellation receipt still establishes the provider result.
       }
+      return { ok: true, order: receipt || this.tradeStore.markCancelUnknown(orderId, cancelError?.code) };
     } finally {
       credentials.apiKey.fill(0);
       credentials.apiSecret.fill(0);

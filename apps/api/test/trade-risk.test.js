@@ -37,7 +37,6 @@ const tradeSettings = {
   symbol: 'BTCUSDT',
   quoteAsset: 'USDT',
   maxSpreadBps: 10,
-  maxOrderNotional: '100.00',
 };
 
 function validate(overrides = {}) {
@@ -75,7 +74,7 @@ test('valid user-authored Spot Testnet LIMIT GTC order passes the configured ris
   assert.equal(result.snapshot.freeBalance, '1000.00');
 });
 
-test('missing user risk caps block preview rather than applying a default', () => {
+test('missing configurable spread protection blocks preview rather than applying a default', () => {
   const result = validate({ tradeSettings: null });
   assert.equal(result.ok, false);
   assert.ok(result.errors.includes('TRADE_RISK_LIMITS_NOT_CONFIGURED'));
@@ -88,14 +87,33 @@ test('stale quotes and unavailable account state fail closed', () => {
   assert.ok(unavailable.errors.includes('SPOT_TRADING_UNAVAILABLE'));
 });
 
-test('price tick, quantity step, exchange minimum and user notional cap are enforced', () => {
+test('price tick, quantity step and exchange minimum are enforced', () => {
   assert.ok(validate({ intent: { ...intent, price: '50000.001' } }).errors.includes('PRICE_TICK_SIZE_INVALID'));
   assert.ok(validate({ intent: { ...intent, quantity: '0.001001' } }).errors.includes('QUANTITY_STEP_SIZE_INVALID'));
   assert.ok(validate({ intent: { ...intent, quantity: '0.00001' } }).errors.includes('NOTIONAL_BELOW_EXCHANGE_MINIMUM'));
-  assert.ok(validate({ tradeSettings: { ...tradeSettings, maxOrderNotional: '49.99' } }).errors.includes('USER_NOTIONAL_CAP_EXCEEDED'));
 });
 
-test('max spread and free balance are mandatory for the selected side', () => {
+test('order size has no app-defined cap; Binance filters and free balance remain authoritative', () => {
+  const result = validate({
+    intent: { ...intent, quantity: '0.00300' },
+    tradeSettings: { ...tradeSettings, maxOrderNotional: '49.99' },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.snapshot.notional, '150');
+  assert.equal(Object.hasOwn(result.snapshot, 'maxOrderNotional'), false);
+  const exchangeLimited = validate({
+    intent: { ...intent, quantity: '0.00300' },
+    symbolInfo: { ...symbolInfo, filters: [...symbolInfo.filters, { filterType: 'NOTIONAL', minNotional: '5.00', maxNotional: '120.00' }] },
+  });
+  assert.ok(exchangeLimited.errors.includes('NOTIONAL_ABOVE_EXCHANGE_MAXIMUM'));
+  const balanceLimited = validate({
+    intent: { ...intent, quantity: '0.00300' },
+    account: { ...account, balances: [{ asset: 'USDT', free: '149.99' }] },
+  });
+  assert.ok(balanceLimited.errors.includes('INSUFFICIENT_FREE_BALANCE'));
+});
+
+test('spread protection and free balance are enforced for the selected side', () => {
   assert.ok(validate({
     bookTicker: { ...bookTicker, askPrice: '50120.00' },
   }).errors.includes('USER_MAX_SPREAD_EXCEEDED'));
@@ -122,7 +140,7 @@ test('percent-price filters fail closed when their reference price is unavailabl
   assert.ok(validate({ symbolInfo: withPercentFilter }).errors.includes('PERCENT_PRICE_REFERENCE_UNAVAILABLE'));
 });
 
-test('quote asset mismatch cannot reuse caps configured for another market', () => {
+test('quote asset mismatch cannot reuse spread protection configured for another market', () => {
   assert.ok(validate({
     tradeSettings: { ...tradeSettings, quoteAsset: 'USDC' },
   }).errors.includes('TRADE_RISK_LIMITS_NOT_CONFIGURED'));

@@ -1,28 +1,51 @@
-# Private companion frontend — Vercel static deployment preparation
+# Esvane ? public site and authenticated companion
 
-This is a static companion frontend only. It does NOT run the Binance API, store encrypted credentials, or host Telegram workers.
+This project builds two browser surfaces for Esvane:
 
-Local development is served by the Node API at http://127.0.0.1:8787/setup (same-origin requests). The build source has an empty API_ORIGIN default for this local mode.
+- / ? the public product landing page.
+- /setup ? the Auth0-authenticated companion workspace with Overview, Trading, G2 Device, Sessions, Telegram, Alerts and Security views.
 
-## Offline validation (non-deploying)
+The Even Realities G2 on-glasses application is a separate product surface. Its source and permissions remain in apps/g2.
 
-From apps/companion:
+## Hosted architecture
 
-  npm test
+- Vercel project root: apps/companion
+- Framework: Other / static output
+- Build command: node build.mjs
+- Output directory: dist
+- /setup rewrites to setup.html.
+- /api/v1/* rewrites to the separately hosted Esvane API. The browser uses the same-origin Vercel path; backend credentials and exchange secrets are not embedded in the frontend.
+- Production and Preview builds require AUTH0_DOMAIN, AUTH0_CLIENT_ID and AUTH0_AUDIENCE. The Auth0 client secret is never a browser build input.
+- dist/, .env*, .vercel/, node_modules/ and test files are excluded from the upload; Vercel runs the build itself.
 
-This test suite checks exact HTTPS URL validation, CSP, static routing and non-embedding of secrets. The test uses https://api.example.invalid, a deliberately non-routable test host, and creates a git-ignored dist/ directory.
+## Local validation
 
-## Vercel target
+From this directory, run:
 
-- Root Directory: apps/companion (relative to repository root)
-- Framework: Other / none
-- Build Command: node build.mjs
-- Output Directory: dist
-- Build environment variable: COMPANION_API_ORIGIN=https://THE_APPROVED_VPS_BACKEND_ORIGIN
-- vercel.json rewrites /setup to /index.html
-- No API route or SQLite database deployed to Vercel
-- No credentials or secret values in Vercel environment or build files
+    npm test
 
-Do NOT deploy until a separate VPS TLS origin is verified, Vercel project identity is human approved and the product naming gate is satisfied. Source code name Spot Guard is provisional, not a locked public brand.
+The suite validates the public/companion build split, routing and non-embedding of a backend origin or client secret.
 
-The VPS backend needs explicit CORS_ALLOWED_ORIGINS for the exact Vercel HTTPS hostname; no wildcard. The G2 phone runtime needs a separate exact HTTPS backend whitelist. Local Vercel build tests do not prove the hosted UI or G2 connectivity.
+The API service and its tests live in apps/api. The G2 application and tests live in apps/g2.
+
+For a hosted G2 build, set VITE_API_BASE_URL=https://esvane.vercel.app; apps/g2/app.json must whitelist exactly that origin.
+
+## Production deployment
+
+From this directory, using the linked vermax team project:
+
+    vercel deploy --prod --yes --scope vermax
+
+Production URL: https://esvane.vercel.app
+
+Latest verified production deployment: dpl_FAqL5uXVPikLa4vethYjd6KALcq6 (READY, 28 November 2026).
+
+## Product and safety boundaries
+
+- Binance Spot Testnet only; no live-money trading claim.
+- Binance credentials stay encrypted server-side and never go to the G2 client.
+- Telegram messages are untrusted source material, not execution instructions.
+- The companion prepares and manages drafts; it does not silently submit orders.
+- G2 order submission requires a separately authorised trade capability and explicit user confirmation.
+- Missing user risk caps fail closed. Never supply defaults or invented account values.
+- Hosted personal-account/MTProto Telegram sign-in remains disabled during acceptance; Bot API linking is available.

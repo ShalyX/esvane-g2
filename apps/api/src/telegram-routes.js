@@ -16,7 +16,7 @@ export async function handleTelegramRoutes({
     const session = store.getSession(bearerToken(req));
     if (!session) throw new HttpError(401, 'SESSION_INVALID_OR_EXPIRED');
     if (!session.scopes.includes('session:read')) throw new HttpError(403, 'SESSION_SCOPE_REQUIRED');
-    const signals = telegramStore.listSignals(session.ownerUserId, 10);
+    const signals = telegram.listSignals(session.ownerUserId, 10);
     sendJson(res, 200, { ok: true, signals });
     return true;
   }
@@ -31,6 +31,38 @@ export async function handleTelegramRoutes({
 
   if (req.method === 'GET' && pathname === '/api/v1/companion/telegram') {
     sendJson(res, 200, { ok: true, ...telegram.getStatus(session.ownerUserId) });
+    return true;
+  }
+
+  const channelView = pathname.match(/^\/api\/v1\/companion\/telegram\/sources\/([0-9a-f-]{36})\/channel$/i);
+  const adAction = pathname.match(/^\/api\/v1\/companion\/telegram\/sources\/([0-9a-f-]{36})\/sponsored\/([0-9a-f-]{36})\/(view|click|report|avatar|media)$/i);
+  if ((isRead && channelView) ||
+      (adAction && (isRead ? ['avatar', 'media'].includes(adAction[3]) :
+        req.method === 'POST' && ['view', 'click', 'report'].includes(adAction[3])))) {
+    if (!limiter.allow('telegram-channel:' + session.ownerUserId, 90, 60_000)) {
+      throw new HttpError(429, 'TELEGRAM_CHANNEL_RATE_LIMITED');
+    }
+    let options;
+    if (!isRead) {
+      options = await readJson(req, config.requestBodyLimitBytes);
+      if ((options.media !== undefined && typeof options.media !== 'boolean') ||
+          (options.fullscreen !== undefined && typeof options.fullscreen !== 'boolean') ||
+          (options.optionId !== undefined &&
+           (typeof options.optionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(options.optionId)))) {
+        throw new HttpError(400, 'TELEGRAM_AD_ACTION_INVALID');
+      }
+    }
+    let result;
+    try {
+      result = channelView
+        ? await telegram.openChannel(session.ownerUserId, channelView[1])
+        : await telegram.sponsoredAction(session.ownerUserId, adAction[1], adAction[2], adAction[3], options);
+    } catch (error) {
+      const expected = /^[A-Z0-9_]+$/.test(error.message) ? error.message : 'TELEGRAM_SPONSORED_UNAVAILABLE';
+      const code = expected.startsWith('TELEGRAM_') ? expected : 'TELEGRAM_SPONSORED_UNAVAILABLE';
+      throw new HttpError(code === 'TELEGRAM_CHANNEL_NOT_AVAILABLE' ? 404 : 409, code);
+    }
+    sendJson(res, 200, { ok: true, ...result });
     return true;
   }
 
@@ -125,6 +157,28 @@ export async function handleTelegramRoutes({
       title: selectedDialog.title, username: selectedDialog.username, enabled: body.enabled,
     });
     if (!source) throw new HttpError(400, 'TELEGRAM_SOURCE_INVALID');
+    if (!source.enabled) telegram.clearSponsored?.(session.ownerUserId, source.sourceId);
+    sendJson(res, 200, { ok: true, source });
+    return true;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/v1/companion/telegram/mtproto/channels') {
+    if (!limiter.allow('telegram-channel-selection:' + session.ownerUserId, 8, 60_000)) {
+      throw new HttpError(429, 'TELEGRAM_CHANNEL_RATE_LIMITED');
+    }
+    const body = await readJson(req, config.requestBodyLimitBytes);
+    const username = typeof body.username === 'string' && body.username.trim().replace(/^@/, '');
+    if (!username || !/^[a-z][a-z0-9_]{3,31}$/i.test(username)) {
+      throw new HttpError(400, 'TELEGRAM_CHANNEL_USERNAME_INVALID');
+    }
+    let selected;
+    try {
+      selected = await telegram.resolveJoinedMtprotoChannel(session.ownerUserId, username);
+    } catch (error) {
+      throw new HttpError(409, error.message || 'TELEGRAM_CHANNEL_NOT_JOINED_OR_UNAVAILABLE');
+    }
+    const source = telegramStore.upsertMtprotoSource(session.ownerUserId, { ...selected, enabled: true });
+    if (!source) throw new HttpError(400, 'TELEGRAM_SOURCE_INVALID');
     sendJson(res, 200, { ok: true, source });
     return true;
   }
@@ -141,6 +195,7 @@ export async function handleTelegramRoutes({
     if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'TELEGRAM_SOURCE_STATE_INVALID');
     const source = telegramStore.setSourceEnabled(session.ownerUserId, sourceEnableMatch[1], body.enabled);
     if (!source) throw new HttpError(404, 'TELEGRAM_SOURCE_NOT_FOUND_OR_UNAVAILABLE');
+    if (!source.enabled) telegram.clearSponsored?.(session.ownerUserId, source.sourceId);
     sendJson(res, 200, { ok: true, source });
     return true;
   }
@@ -149,12 +204,13 @@ export async function handleTelegramRoutes({
   if (req.method === 'DELETE' && sourceDeleteMatch) {
     const removed = telegramStore.revokeSource(session.ownerUserId, sourceDeleteMatch[1]);
     if (!removed) throw new HttpError(404, 'TELEGRAM_SOURCE_NOT_FOUND');
+    telegram.clearSponsored?.(session.ownerUserId, sourceDeleteMatch[1]);
     sendJson(res, 200, { ok: true, revoked: true });
     return true;
   }
 
   if (req.method === 'GET' && pathname === '/api/v1/companion/telegram/signals') {
-    sendJson(res, 200, { ok: true, signals: telegramStore.listSignals(session.ownerUserId, 50) });
+    sendJson(res, 200, { ok: true, signals: telegram.listSignals(session.ownerUserId, 50) });
     return true;
   }
 

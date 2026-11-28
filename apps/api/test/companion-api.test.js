@@ -25,6 +25,34 @@ async function withServer(run) {
       if (!pairs[symbol]) throw Object.assign(new Error(), { code: 'BINANCE_SYMBOL_NOT_TRADING', status: 422 });
       return pairs[symbol];
     },
+    async getTicker24hr() {
+      return { lastPrice: '50000.10000000', priceChangePercent: '1.250', closeTime: 1_800_000_000_000 };
+    },
+    async getBookTicker() {
+      return { bidPrice: '50000.00000000', bidQty: '0.5', askPrice: '50000.10000000', askQty: '0.4' };
+    },
+    async getKlines() {
+      return [[1_800_000_000_000, '49900', '50100', '49800', '50000.10000000', '1', 1_800_000_059_999]];
+    },
+    async getDepth() {
+      return { bids: [['50000.00000000', '0.5']], asks: [['50000.10000000', '0.4']] };
+    },
+    async getSpotAccount() {
+      return { balances: [
+        { asset: 'BTC', free: '0.01230000', locked: '0.00010000' },
+        { asset: 'USDT', free: '120.50000000', locked: '10.00000000' },
+      ] };
+    },
+    async getOpenOrders() {
+      return [{ orderId: 44, symbol: 'BTCUSDT', side: 'BUY', type: 'LIMIT',
+        price: '49000.00000000', origQty: '0.00100000', executedQty: '0.00000000',
+        status: 'NEW', time: 1_800_000_000_000, updateTime: 1_800_000_000_000 }];
+    },
+    async getMyTrades(symbol) {
+      return [{ id: 88, orderId: 44, symbol, isBuyer: true, price: '50000.10000000',
+        qty: '0.00100000', quoteQty: '50.00010000', commission: '0.00000100',
+        commissionAsset: 'BTC', time: 1_800_000_000_000 }];
+    },
   };
   const config = {
     nodeEnv: 'development',
@@ -166,6 +194,36 @@ test('companion session uses a rotated HttpOnly refresh cookie and separate sett
     });
     assert.equal(staleAccess.status, 401);
     assert.ok(rotatedCookie);
+  });
+});
+
+test('companion read-only context returns actual Spot Testnet account, market and activity data', async () => {
+  await withServer(async ({ base }) => {
+    const connected = await connect(base);
+    const createdResponse = await createManagementSession(base, connected.setupToken);
+    assert.equal(createdResponse.status, 201);
+    const created = await createdResponse.json();
+    const headers = { Origin: ORIGIN, Authorization: 'Bearer ' + created.accessToken };
+
+    const missing = await fetch(base + '/api/v1/companion/session/context', { headers: { Origin: ORIGIN } });
+    assert.equal(missing.status, 401);
+
+    const response = await fetch(base + '/api/v1/companion/session/context', { headers });
+    assert.equal(response.status, 200);
+    const context = await response.json();
+    assert.equal(context.environment, 'SPOT_TESTNET');
+    assert.equal(context.selectedSymbol, 'BTCUSDT');
+    assert.equal(context.market.lastPrice, '50000.10000000');
+    assert.equal(context.account.base.free, '0.01230000');
+    assert.equal(context.account.quote.free, '120.50000000');
+    assert.equal(context.activity.openOrderCount, 1);
+    assert.equal(context.activity.openOrders[0].status, 'NEW');
+    assert.equal(context.activity.recentFills[0].price, '50000.10000000');
+    assert.equal(context.pnl.status, 'UNAVAILABLE');
+
+    const wrongSymbol = await fetch(base + '/api/v1/companion/session/context?symbol=ETHUSDT', { headers });
+    assert.equal(wrongSymbol.status, 409);
+    assert.equal((await wrongSymbol.json()).error, 'SYMBOL_NOT_SELECTED');
   });
 });
 

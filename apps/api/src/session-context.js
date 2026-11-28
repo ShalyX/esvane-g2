@@ -139,15 +139,25 @@ function isNonZero(value) {
   return requireDecimal(value).replaceAll('.', '').replaceAll('0', '').length > 0;
 }
 
+function displayAssetCode(asset) {
+  return /^[A-Z0-9]{1,20}$/.test(asset) && /[A-Z]/.test(asset)
+    ? asset
+    : 'UNKNOWN ASSET';
+}
+
 function normalizeAccount(payload, symbolInfo) {
   if (!payload || !Array.isArray(payload.balances)) {
     throw new BinanceGatewayError('BINANCE_INVALID_RESPONSE', 502);
   }
-  const balances = payload.balances.map((item) => ({
-    asset: String(item.asset || ''),
-    free: requireDecimal(item.free),
-    locked: requireDecimal(item.locked),
-  })).filter((item) => item.asset && (isNonZero(item.free) || isNonZero(item.locked)));
+  const balances = payload.balances.map((item) => {
+    const asset = String(item.asset || '');
+    return {
+      asset,
+      displayAsset: displayAssetCode(asset),
+      free: requireDecimal(item.free),
+      locked: requireDecimal(item.locked),
+    };
+  }).filter((item) => item.asset && (isNonZero(item.free) || isNonZero(item.locked)));
 
   const selected = (asset) => {
     const found = payload.balances.find((item) => item.asset === asset);
@@ -242,6 +252,16 @@ export class SessionContextService {
     }
   }
 
+  invalidateTradingData(connectionId) {
+    const prefix = connectionId + ':';
+    for (const key of new Set([...this.cache.keys(), ...this.inFlight.keys()])) {
+      if (key.startsWith(prefix) && /:(account|openOrders|fills)$/.test(key)) {
+        this.cache.delete(key);
+        this.inFlight.delete(key);
+      }
+    }
+  }
+
   async loadResource(key, ttlMs, loader) {
     const now = this.clock();
     const cached = this.cache.get(key);
@@ -253,10 +273,10 @@ export class SessionContextService {
 
     const request = (async () => {
       try {
-        const value = await loader();
+        const value = await Promise.resolve().then(loader);
         const fetchedAt = this.clock();
         const entry = { value, fetchedAt, asOf: new Date(fetchedAt).toISOString() };
-        this.cache.set(key, entry);
+        if (this.inFlight.get(key) === request) this.cache.set(key, entry);
         return { ...entry, status: 'LIVE', ageMs: 0, error: null };
       } catch (error) {
         const previous = this.cache.get(key);
@@ -270,7 +290,7 @@ export class SessionContextService {
         }
         return { value: null, fetchedAt: null, asOf: null, status: 'OFFLINE', ageMs: null, error: safeErrorCode(error) };
       } finally {
-        this.inFlight.delete(key);
+        if (this.inFlight.get(key) === request) this.inFlight.delete(key);
         this.pruneCache();
       }
     })();
@@ -280,7 +300,8 @@ export class SessionContextService {
 
   async getContext({ session, symbol }) {
     if (!session || typeof session.connectionId !== 'string' ||
-        !Array.isArray(session.scopes) || !session.scopes.includes('session:read')) {
+        !Array.isArray(session.scopes) ||
+        !session.scopes.some((scope) => scope === 'session:read' || scope === 'companion:settings:read')) {
       throw new BinanceGatewayError('SESSION_SCOPE_REQUIRED', 403);
     }
     if (typeof symbol !== 'string' || !/^[A-Z0-9]{3,20}$/.test(symbol)) {

@@ -1,3 +1,8 @@
+export function tradePreviewExpired(preview, now = Date.now()) {
+  const expiry = Date.parse(preview?.expiresAt);
+  return !Number.isFinite(expiry) || expiry <= now;
+}
+
 export function resolveTradeCaptureAction(containerName, tradeState = {}) {
   if (containerName === 'trade-access') {
     return tradeState.status === 'NEEDS_ACCESS' ? 'REQUEST_ACCESS' : null;

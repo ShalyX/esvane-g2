@@ -35,8 +35,8 @@ test('pairing codes are fixed-width and peppered; bearer tokens have high entrop
   const pepper = derivePairingPepper(randomBytes(32));
   const code = randomPairingCode();
   assert.match(code, /^\d{8}$/);
-  assert.equal(pairingCodeHash(pepper, code), pairingCodeHash(pepper, code));
-  assert.notEqual(pairingCodeHash(pepper, code), pairingCodeHash(pepper, '00000000'));
+  assert.equal(pairingCodeHash(pepper, '00000000'), pairingCodeHash(pepper, '00000000'));
+  assert.notEqual(pairingCodeHash(pepper, '00000000'), pairingCodeHash(pepper, '00000001'));
   const token = randomToken();
   assert.ok(token.length >= 40);
   assert.equal(sha256(token).length, 64);

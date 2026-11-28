@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/db.js';
 import { applyMultiTenantIdentityMigration, createUserRecord, linkUserIdentity } from '../src/migrations/001_multi_tenant_identity.js';
@@ -30,6 +33,34 @@ test('legacy connection records survive migration without guessed ownership', ()
     assert.equal(row.owner_user_id, null);
     assert.equal(row.status, 'ACTIVE');
   } finally { db.close(); }
+});
+
+test('reopening a migrated database repairs the legacy global index', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'esvane-owner-migration-'));
+  const databasePath = join(directory, 'identity.sqlite');
+  let db;
+  try {
+    db = openDatabase(databasePath);
+    const firstOwner = createUserRecord(db);
+    const secondOwner = createUserRecord(db);
+    const insertConnection = "INSERT INTO exchange_connections(id,owner_user_id,provider,environment,api_key_ciphertext,api_key_nonce,api_key_tag,api_secret_ciphertext,api_secret_nonce,api_secret_tag,encryption_version,masked_api_key,permissions_json,can_trade,trade_permission_verified,connected_at,status) VALUES(?,?,'BINANCE','SPOT_TESTNET','','','','','','',1,'test','[]',1,1,?,'ACTIVE')";
+    const connectedAt = '2026-11-27T00:00:00.000Z';
+    db.prepare(insertConnection).run('testnet-one', firstOwner, connectedAt);
+    db.exec("CREATE UNIQUE INDEX one_active_binance_testnet_connection ON exchange_connections(provider, environment) WHERE status = 'ACTIVE'");
+    db.close();
+
+    db = openDatabase(databasePath);
+    db.prepare(insertConnection).run('testnet-two', secondOwner, connectedAt);
+    assert.throws(() => db.prepare(insertConnection).run('testnet-duplicate', firstOwner, connectedAt), /UNIQUE constraint failed/);
+    db.close();
+
+    db = openDatabase(databasePath);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM exchange_connections WHERE status = 'ACTIVE'").get().count, 2);
+  } finally {
+    if (db?.isOpen) db.close();
+    for (const suffix of ['', '-shm', '-wal']) rmSync(databasePath + suffix, { force: true });
+    rmdirSync(directory);
+  }
 });
 
 test('migration is idempotent and identity links are unique by provider subject', () => {

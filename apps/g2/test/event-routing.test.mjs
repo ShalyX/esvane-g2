@@ -157,7 +157,7 @@ test('abnormal and system exits always stop the foreground lifecycle', () => {
   }
 });
 
-test('missing or malformed SDK eventType never becomes a click or order confirmation', () => {
+test('only a bare glasses system event can navigate with an omitted click ordinal', () => {
   const missingType = evenHubEventFromJson({
     type: 'textEvent',
     jsonData: { containerID: 6, containerName: 'trade-confirm' },
@@ -182,5 +182,15 @@ test('missing or malformed SDK eventType never becomes a click or order confirma
   });
   assert.deepEqual(resolveEvenHubEvent(missingSystemType, {
     activeScreen: 'MARKET', now: 1000,
-  }), { action: 'IGNORE' });
+  }), { action: 'NAVIGATE_NEXT' });
+  assert.deepEqual(resolveEvenHubEvent(missingSystemType, {
+    activeScreen: 'TRADE', tradeState: previewReady, now: 1000,
+  }), { action: 'NAVIGATE_NEXT' });
+  assert.equal(resolveEvenHubEvent(systemEvent(undefined, EventSourceType.TOUCH_EVENT_FROM_RING), {
+    activeScreen: 'TRADE', tradeState: previewReady, now: 1000,
+  }).action, 'IGNORE');
+  assert.equal(resolveEvenHubEvent({
+    ...missingType,
+    sysEvent: { eventType: OsEventTypeList.CLICK_EVENT },
+  }, { activeScreen: 'TRADE', tradeState: previewReady, now: 1000 }).action, 'IGNORE');
 });

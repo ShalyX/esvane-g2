@@ -47,6 +47,7 @@ test('Telegram signal handoff creates a provenance-linked draft only for its own
     assert.equal(draft.origin, 'TELEGRAM');
     assert.equal(draft.sourceSignalId, signal.signalId);
     assert.equal(draft.status, 'DRAFT');
+    assert.deepEqual(draft.source, { name: 'Trade Signals', connector: 'BOT_API' });
 
     const other = store.resolveOrCreateUserIdentity({ provider: 'auth0', providerSubject: 'auth0|telegram-trade-other' });
     const otherConnection = store.createOwnedConnection({
@@ -61,6 +62,8 @@ test('Telegram signal handoff creates a provenance-linked draft only for its own
       symbol: 'BTCUSDT', side: 'BUY', price: '65000', quantity: '0.001',
     }, { origin: 'TELEGRAM', sourceSignalId: signal.signalId });
     assert.equal(denied.reason, 'TELEGRAM_SIGNAL_NOT_DRAFTABLE');
+    telegramStore.setSourceEnabled(owner.userId, source.sourceId, false);
+    assert.equal(trade.getTradeIntentById(owner.userId, connection.connectionId, draft.intentId).source, null);
   } finally {
     db.close();
     vault.destroy();

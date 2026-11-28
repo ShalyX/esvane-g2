@@ -50,3 +50,9 @@ apps/companion/dist/
 apps/companion/.vercel-dry-check.json
 apps/companion/.vercel-protection-state.json
 apps/companion/.vercel-stage-setup.html
+# Submission-only exclusions
+/archive/
+/COMPANION_DESIGN.md
+/PRODUCT_POSITIONING.md
+/sync_storyboard_v11.py
+apps/g2/glasses_*.png

@@ -107,10 +107,10 @@ export class TelegramBotApiAdapter {
       update.channel_post || update.edited_channel_post;
     if (!message || !message.chat || message.chat.id == null) return true;
 
-    // The only unselected message body inspected is a one-time private /link challenge.
-    if (message.chat.type === 'private' && message.from?.id != null &&
-        typeof message.text === 'string') {
-      const link = message.text.trim().match(/^\/link(?:@\w+)?\s+([A-F0-9]{12})$/i);
+    let sources;
+    if (message.chat.type === 'private' && message.from?.id != null) {
+      const privateText = typeof message.text === 'string' ? message.text : '';
+      const link = privateText.trim().match(/^\/link(?:@\w+)?\s+([A-F0-9]{12})$/i);
       if (link) {
         this.telegramStore.consumeBotLinkChallenge({
           code: link[1].toUpperCase(),
@@ -120,12 +120,18 @@ export class TelegramBotApiAdapter {
         });
         return true;
       }
+      const inbox = this.telegramStore.ensureBotPrivateInbox({
+        telegramUserId: message.from.id,
+        username: message.from.username || null,
+        firstName: message.from.first_name || null,
+      });
+      sources = inbox && inbox.enabled && inbox.status === 'ACTIVE' ? [inbox] : [];
+    } else {
+      sources = this.telegramStore.getEnabledSourcesByChatId('BOT_API', String(message.chat.id));
     }
-
-    const sources = this.telegramStore.getEnabledSourcesByChatId('BOT_API', String(message.chat.id));
     if (!sources.length) return true;
 
-    // Do not read the message body until an exact source allowlist match exists.
+    // Message bodies are read only after a linked private identity or selected source is confirmed.
     const text = typeof message.text === 'string' ? message.text :
       typeof message.caption === 'string' ? message.caption : '';
     if (!text.trim()) return true;

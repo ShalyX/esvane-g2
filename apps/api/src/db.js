@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { applyMultiTenantIdentityMigration } from './migrations/001_multi_tenant_identity.js';
 import { applyTradeExecutionMigration } from './migrations/002_trade_execution.js';
 import { applyTelegramIntegrationsMigration } from './migrations/004_telegram_integrations.js';
+import { applyNotionalCapRemovalMigration } from './migrations/005_remove_user_notional_cap.js';
 
 export function openDatabase(databasePath) {
   if (databasePath !== ':memory:') {
@@ -17,7 +18,6 @@ export function openDatabase(databasePath) {
   if (databasePath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
 
   db.exec("CREATE TABLE IF NOT EXISTS exchange_connections (id TEXT PRIMARY KEY, provider TEXT NOT NULL CHECK (provider = 'BINANCE'), environment TEXT NOT NULL CHECK (environment = 'SPOT_TESTNET'), api_key_ciphertext TEXT NOT NULL, api_key_nonce TEXT NOT NULL, api_key_tag TEXT NOT NULL, api_secret_ciphertext TEXT NOT NULL, api_secret_nonce TEXT NOT NULL, api_secret_tag TEXT NOT NULL, encryption_version INTEGER NOT NULL, masked_api_key TEXT NOT NULL, account_uid TEXT, permissions_json TEXT NOT NULL, can_trade INTEGER NOT NULL CHECK (can_trade IN (0, 1)), trade_permission_verified INTEGER NOT NULL CHECK (trade_permission_verified IN (0, 1)), connected_at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'REVOKED')))");
-  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS one_active_binance_testnet_connection ON exchange_connections(provider, environment) WHERE status = 'ACTIVE'");
   db.exec("CREATE TABLE IF NOT EXISTS setup_tokens (token_hash TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES exchange_connections(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT)");
   db.exec("CREATE TABLE IF NOT EXISTS pairing_challenges (id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, poll_token_hash TEXT NOT NULL, device_label TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'DELIVERED', 'EXPIRED')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, connection_id TEXT REFERENCES exchange_connections(id), session_id TEXT, delivery_ciphertext TEXT, delivery_nonce TEXT, delivery_tag TEXT, delivery_expires_at TEXT, delivered_at TEXT)");
   db.exec("CREATE TABLE IF NOT EXISTS device_sessions (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES exchange_connections(id), token_hash TEXT NOT NULL UNIQUE, scopes_json TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, last_seen_at TEXT)");
@@ -37,6 +37,7 @@ export function openDatabase(databasePath) {
   applyMultiTenantIdentityMigration(db);
   applyTradeExecutionMigration(db);
   applyTelegramIntegrationsMigration(db);
+  applyNotionalCapRemovalMigration(db);
 
   return db;
 }

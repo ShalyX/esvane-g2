@@ -127,6 +127,28 @@ export class TelegramStore {
     }
   }
 
+  ensureBotPrivateInbox({ telegramUserId, username = null, firstName = null }) {
+    const telegramId = String(telegramUserId);
+    const identity = this.db.prepare('SELECT owner_user_id FROM telegram_bot_identities WHERE telegram_user_id = ?')
+      .get(telegramId);
+    if (!identity) return null;
+    const ownerUserId = identity.owner_user_id;
+    const connector = this._ensureConnector(ownerUserId, 'BOT_API', 'ACTIVE');
+    const existing = this.db.prepare('SELECT * FROM telegram_sources WHERE owner_user_id = ? AND connector_id = ? AND provider_chat_id = ?')
+      .get(ownerUserId, connector.id, telegramId);
+    if (existing) return sourceFromRow(existing);
+    const now = iso(this.clock());
+    const id = randomUUID();
+    const label = typeof firstName === 'string' && firstName.trim()
+      ? firstName.trim().slice(0, 96) + ' - private inbox'
+      : 'Telegram private inbox';
+    this.db.prepare("INSERT INTO telegram_sources (id, owner_user_id, connector_id, connector_type, provider_chat_id, chat_type, display_name, username, enabled, visibility_status, status, added_by_telegram_user_id, created_at, updated_at) VALUES (?, ?, ?, 'BOT_API', ?, 'unknown', ?, ?, 1, 'FULL', 'ACTIVE', ?, ?, ?)")
+      .run(id, ownerUserId, connector.id, telegramId, label,
+        typeof username === 'string' ? username.slice(0, 64) : null,
+        telegramId, now, now);
+    return sourceFromRow(this.db.prepare('SELECT * FROM telegram_sources WHERE id = ?').get(id));
+  }
+
   upsertBotDiscoveredSource({ telegramUserId, chatId, chatType, title, username = null,
     botMembershipStatus, canReadAllGroupMessages = false }) {
     const identity = this.db.prepare('SELECT owner_user_id FROM telegram_bot_identities WHERE telegram_user_id = ?')
@@ -398,17 +420,25 @@ export class TelegramStore {
     return this._signalQuery('WHERE s.id = ? AND s.owner_user_id = ?', [signalId, ownerUserId]);
   }
 
-  getSignalForDraft(ownerUserId, signalId) {
+  getSignalForDraft(ownerUserId, signalId, { includeMtproto = true } = {}) {
     this.expireSignals(ownerUserId);
-    return this._signalQuery("WHERE s.id = ? AND s.owner_user_id = ? AND s.status = 'READY_FOR_ORDER_DRAFT' AND s.expires_at > ? AND src.enabled = 1 AND src.status = 'ACTIVE' AND src.revoked_at IS NULL",
-      [signalId, ownerUserId, iso(this.clock())]);
+    return this._signalQuery(`JOIN telegram_connectors c ON c.id = s.connector_id
+      WHERE s.id = ? AND s.owner_user_id = ? AND s.status = 'READY_FOR_ORDER_DRAFT' AND s.expires_at > ?
+        AND src.enabled = 1 AND src.status = 'ACTIVE' AND src.revoked_at IS NULL AND c.status = 'ACTIVE'
+        AND (? = 1 OR src.connector_type = 'BOT_API')`,
+      [signalId, ownerUserId, iso(this.clock()), Number(includeMtproto)]);
   }
 
-  listSignals(ownerUserId, limit = 20) {
+  listSignals(ownerUserId, limit = 20, { sourceId = null, includeMtproto = true } = {}) {
     this.expireSignals(ownerUserId);
     const safeLimit = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 20));
-    const rows = this.db.prepare("SELECT s.*, src.display_name, src.username, src.chat_type FROM telegram_signal_cards s JOIN telegram_sources src ON src.id = s.source_id JOIN telegram_connectors c ON c.id = s.connector_id WHERE s.owner_user_id = ? AND s.status IN ('NEW','NEEDS_REVIEW','READY_FOR_ORDER_DRAFT') AND src.enabled = 1 AND src.status = 'ACTIVE' AND c.status = 'ACTIVE' ORDER BY s.created_at DESC LIMIT ?")
-      .all(ownerUserId, safeLimit);
+    const rows = this.db.prepare(`SELECT s.*, src.display_name, src.username, src.chat_type
+      FROM telegram_signal_cards s JOIN telegram_sources src ON src.id = s.source_id
+      JOIN telegram_connectors c ON c.id = s.connector_id
+      WHERE s.owner_user_id = ? AND s.status IN ('NEW','NEEDS_REVIEW','READY_FOR_ORDER_DRAFT')
+        AND src.enabled = 1 AND src.status = 'ACTIVE' AND src.revoked_at IS NULL AND c.status = 'ACTIVE'
+        AND (? IS NULL OR s.source_id = ?) AND (? = 1 OR src.connector_type = 'BOT_API')
+      ORDER BY s.created_at DESC LIMIT ?`).all(ownerUserId, sourceId, sourceId, Number(includeMtproto), safeLimit);
     return rows.map(signalFromRow);
   }
 
@@ -419,7 +449,7 @@ export class TelegramStore {
     return Number(result.changes) === 1;
   }
 
-  getSummary(ownerUserId) {
+  getSummary(ownerUserId, options) {
     const bot = this.getConnector(ownerUserId, 'BOT_API');
     const mtproto = this.getConnector(ownerUserId, 'MTPROTO');
     const identity = this.getBotIdentity(ownerUserId);
@@ -427,7 +457,7 @@ export class TelegramStore {
       botApi: { ...bot, identityLinked: Boolean(identity), identity },
       mtproto: mtproto || { connectorType: 'MTPROTO', status: 'UNLINKED', telegramUsername: null },
       sources: this.listSources(ownerUserId),
-      signals: this.listSignals(ownerUserId, 20),
+      signals: this.listSignals(ownerUserId, 20, options),
     };
   }
 }
