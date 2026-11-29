@@ -47,10 +47,16 @@
       <section class="draft-panel" aria-labelledby="draft-market">
         <div class="ticket-heading">
           <h2 class="market-value" id="draft-market">—</h2>
-          <span>Limit order</span>
+          <span>Limit-order draft</span>
         </div>
         <form id="trade-draft-form" class="draft-form" autocomplete="off">
-          <p class="provenance" id="draft-source" hidden></p>
+          <div class="ticket-source">
+            <dl>
+              <dt>Draft source</dt>
+              <dd id="draft-source">Manual entry</dd>
+            </dl>
+            <button type="button" class="quiet-button" data-open-view="sources">Telegram signals</button>
+          </div>
           <div class="trade-fields ticket-fields">
           <div class="side-control">
             <label for="draft-side">Side</label>
@@ -77,7 +83,10 @@
           <button type="button" class="quiet-button" id="open-risk-settings" hidden>Set spread protection in Sessions</button>
           <button type="submit" id="create-draft-button">Save draft for G2</button>
           <p class="draft-feedback" id="draft-feedback" role="status"></p>
-          <p class="draft-handoff" id="trade-draft-status" aria-live="polite">You’ll review and confirm the order in Trade on G2.</p>
+          <div class="ticket-handoff">
+            <p class="handoff-label">Review on G2</p>
+            <p class="draft-handoff" id="trade-draft-status" role="status">Save this draft, then open Trade on G2 to review and confirm.</p>
+          </div>
         </form>
       </section>
     </div>

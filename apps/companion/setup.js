@@ -205,8 +205,7 @@ function renderDraftSource() {
   const signal = sourceSignalIdForDraft && telegramUi.getSignal(sourceSignalIdForDraft);
   const name = savedDraft?.source?.name || signal?.sourceName || draftSourceName;
   const fromTelegram = Boolean(name || sourceSignalIdForDraft || savedDraft?.origin === 'TELEGRAM');
-  draftSource.hidden = !fromTelegram;
-  draftSource.textContent = name ? 'From ' + name + ' on Telegram' : 'From Telegram';
+  draftSource.textContent = name ? 'Telegram · ' + name : fromTelegram ? 'Telegram' : 'Manual entry';
 }
 
 function draftMessage(message, state = 'idle') {
@@ -222,14 +221,21 @@ const draftSaveErrors = {
   TRADE_DRAFT_RATE_LIMITED: 'Wait a moment, then retry.',
 };
 
-tradeDraftForm.addEventListener('input', () => {
+function updateDraftAfterEdit() {
   renderDraftValue();
   if (savedDraft) {
     tradeDraftStatus.dataset.ready = 'false';
     tradeDraftStatus.textContent = 'Unsaved changes. Save them before opening Trade on G2.';
   }
   if (!draftSaving) draftMessage('');
-});
+}
+
+tradeDraftForm.addEventListener('input', updateDraftAfterEdit);
+
+function setDraftSide(side) {
+  draftSideInput.value = side;
+  draftSideInput.dispatchEvent(new Event('change'));
+}
 
 function status(message, state = 'idle') {
   statusText.textContent = message;
@@ -450,22 +456,22 @@ function applyTradeDraft(intent) {
   tradeDraftStatus.dataset.ready = String(Boolean(intent && intent.symbol === selectedSymbol));
   if (intent) {
     sourceSignalIdForDraft = intent.sourceSignalId || null;
-    draftSideInput.value = intent.side;
+    setDraftSide(intent.side);
     draftPriceInput.value = intent.price;
     draftQuantityInput.value = intent.quantity;
     createDraftButton.textContent = 'Save changes for G2';
     tradeDraftStatus.textContent = intent.symbol === selectedSymbol
       ? 'Draft saved. Open Trade on G2 to review and confirm.'
-      : 'The saved draft uses ' + intent.symbol + '. Change the active market in Setup to edit it.';
+      : 'This draft uses ' + intent.symbol + '. Switch to that market in Sessions to edit it.';
     createDraftButton.disabled = intent.symbol !== selectedSymbol;
   } else {
     sourceSignalIdForDraft = null;
-    draftSideInput.value = 'BUY';
+    setDraftSide('BUY');
     draftPriceInput.value = '';
     draftQuantityInput.value = '';
     createDraftButton.textContent = 'Save draft for G2';
     createDraftButton.disabled = draftSaving;
-    tradeDraftStatus.textContent = 'You’ll review and confirm the order in Trade on G2.';
+    tradeDraftStatus.textContent = 'Save this draft, then open Trade on G2 to review and confirm.';
   }
   renderDraftSource();
   renderDraftValue();
@@ -499,7 +505,7 @@ function prepareDraftFromSignal(signal) {
   pendingSignal = null;
   setupFeedback.hidden = true;
   status('');
-  draftSideInput.value = signal.side;
+  setDraftSide(signal.side);
   draftPriceInput.value = signal.entryPrice;
   draftQuantityInput.value = '';
   renderDraftSource();
@@ -758,7 +764,10 @@ tradeDraftForm.addEventListener('submit', async (event) => {
   }
   draftSaving = true;
   createDraftButton.disabled = true;
-  const draftInputs = [draftSideInput, draftPriceInput, draftQuantityInput];
+  const draftInputs = [
+    draftSideInput, draftPriceInput, draftQuantityInput,
+    ...tradeDraftForm.querySelectorAll('.order-side-option'),
+  ];
   for (const input of draftInputs) input.disabled = true;
   draftMessage('Saving draft…');
   try {

@@ -163,7 +163,7 @@
 
   const viewHeadings = {
     overview: ['Your trading companion', 'Your connected G2, market watch and account activity.'],
-    drafts: ['Trading', 'Markets, account and controlled execution.'],
+    drafts: ['Trading', 'Prepare a limit-order draft for G2.'],
     device: ['G2 Device', 'Pair your glasses and manage their separate permissions.'],
     sessions: ['Sessions', 'Your active market, risk limits and session configuration.'],
     sources: ['Telegram', 'Manage the channels and conversations that can contribute signals.'],
@@ -373,16 +373,18 @@
   if (draftTitle) draftTitle.textContent = 'Trading';
   const titleBlock = $('.page-title', draftsView);
   if (titleBlock && !$('.page-caption', titleBlock)) {
-    titleBlock.append(make('p', 'page-caption', 'Review live market context, check your balance and prepare a limit-order draft for G2 confirmation.'));
+    titleBlock.append(make('p', 'page-caption', 'Prepare a limit-order draft for G2.'));
   }
   const ticket = $('.draft-panel', draftsView);
   const inbox = $('.inbox-panel', draftsView);
-  if (ticket) draftsView.insertBefore(marketChartPanel, ticket);
-  if (ticket) draftsView.insertBefore(activityPanel, ticket);
+  if (ticket) ticket.after(marketChartPanel, activityPanel);
   const sideSelect = $('#draft-side', ticket || draftsView);
   const sideControl = sideSelect?.closest('.side-control');
   if (sideSelect && sideControl) {
     const sideSwitch = make('div', 'order-side-switch');
+    sideSwitch.setAttribute('role', 'group');
+    sideSwitch.setAttribute('aria-label', 'Order side');
+    sideSelect.hidden = true;
     for (const [side, label] of [['BUY', 'Buy'], ['SELL', 'Sell']]) {
       const option = make('button', 'order-side-option' + (sideSelect.value === side ? ' is-active' : ''), label);
       option.type = 'button';
@@ -390,15 +392,18 @@
       option.setAttribute('aria-pressed', String(sideSelect.value === side));
       option.addEventListener('click', () => {
         sideSelect.value = side;
-        for (const item of sideSwitch.querySelectorAll('[data-side]')) {
-          const active = item.dataset.side === side;
-          item.classList.toggle('is-active', active);
-          item.setAttribute('aria-pressed', String(active));
-        }
         sideSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        sideSelect.dispatchEvent(new Event('input', { bubbles: true }));
       });
       sideSwitch.append(option);
     }
+    sideSelect.addEventListener('change', () => {
+      for (const option of sideSwitch.children) {
+        const active = option.dataset.side === sideSelect.value;
+        option.classList.toggle('is-active', active);
+        option.setAttribute('aria-pressed', String(active));
+      }
+    });
     sideControl.append(sideSwitch);
   }
 
